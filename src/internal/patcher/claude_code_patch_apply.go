@@ -213,7 +213,7 @@ func ccValidateSyntax(original, patched, cliFile string, logFn func(string)) boo
 			return false
 		}
 		tmp.Close()
-		cmd := exec.Command(nodePath, "--check", tmpPath)
+		cmd := hiddenCmd(nodePath, "--check", tmpPath)
 		return cmd.Run() == nil
 	}
 	if !check(original) {

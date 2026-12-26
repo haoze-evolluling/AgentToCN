@@ -21,13 +21,9 @@ func cdIsAdmin() bool {
 	return ret != 0
 }
 
-const cdCreateNoWindow = 0x08000000
-
 // cdHiddenCmd 以隐藏窗口方式启动控制台程序，避免 GUI 进程弹出控制台窗口。
 func cdHiddenCmd(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: cdCreateNoWindow}
-	return cmd
+	return hiddenCmd(name, args...)
 }
 
 var cdMsixVersionRe = regexp.MustCompile(`^(?:AnthropicPBC\.)?Claude_(\d+(?:\.\d+)+)_`)

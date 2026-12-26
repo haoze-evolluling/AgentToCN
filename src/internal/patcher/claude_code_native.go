@@ -41,7 +41,7 @@ func ccPatchNativeBinary(corePath string, logFn func(string)) {
 	logFn("[*] 正在修补原生 Claude Code 可执行文件（首次可能需要数十秒）...")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, nodePath, script, corePath, claudeCodePluginDir())
+	cmd := hiddenCmdContext(ctx, nodePath, script, corePath, claudeCodePluginDir())
 	cmd.Dir = claudeCodePluginDir()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -91,7 +91,7 @@ func ccRestoreNativeBinary(corePath string, logFn func(string)) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, nodePath, script, "restore", corePath, claudeCodePluginDir())
+	cmd := hiddenCmdContext(ctx, nodePath, script, "restore", corePath, claudeCodePluginDir())
 	cmd.Dir = claudeCodePluginDir()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
