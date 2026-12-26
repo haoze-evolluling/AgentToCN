@@ -226,7 +226,7 @@ cd src
 | `-Version 5.1` | 仅覆盖本次构建的版本号 |
 | `-Out <dir>` | 覆盖输出目录（相对路径以 `src` 为基准），默认使用 `mygo.json` 的 `out` |
 
-默认输出为 `src/out/windows-amd64/AgentToCN.exe`（同时复制 `icon.png` 等资源）。使用 `-Installer` 时安装包输出到同一目录，命名为 `agenttocn-setup-<version>-<arch>.exe`。构建默认输出目录时若检测到 `AgentToCN` 正在运行会提前报错，避免输出目录被占用；可使用 `-Out` 输出到其他目录。
+默认输出为 `src/out/windows-amd64/AgentToCN-v<version>.exe`（例如 `AgentToCN-v0.1.0.exe`，同时复制 `icon.png` 等资源）。使用 `-Installer` 时安装包输出到同一目录，命名为 `agenttocn-setup-<version>-<arch>.exe`。构建默认输出目录时若检测到 `AgentToCN` 正在运行会提前报错，避免输出目录被占用；可使用 `-Out` 输出到其他目录。
 
 手动构建等价命令：
 
@@ -240,7 +240,9 @@ node scripts/test_capy_engine.js
 go tool mygo build -skip-installer
 ```
 
-版本号需要同步修改 `src/mygo.json` 的 `version`（写入 Windows 文件版本信息与安装包命名）以及 `src/app.go` 中的 `appVersion`、`appVersionLabel`（界面标题栏徽章）。
+手动执行 `go tool mygo build` 只会生成 `AgentToCN.exe`；使用 `build.ps1` 构建时会按 `mygo.json` 的 `version`（或 `-Version` 覆盖值）自动重命名为 `AgentToCN-v<version>.exe`。
+
+版本号需要同步修改 `src/mygo.json` 的 `version`（写入 Windows 文件版本信息、安装包命名与便携版可执行文件命名）以及 `src/app.go` 中的 `appVersion`、`appVersionLabel`（界面标题栏徽章）。
 
 ## 汉化引擎与词库维护
 

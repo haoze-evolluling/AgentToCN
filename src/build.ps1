@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     依次组装 preload 脚本、运行测试与原生 UI 检查，然后调用 go tool mygo 生成
-    out\<platform>\AgentToCN.exe。默认跳过 NSIS 安装包，保持便携版输出。
+    out\<platform>\AgentToCN-v<version>.exe。默认跳过 NSIS 安装包，保持便携版输出。
 
 .PARAMETER SkipTests
     跳过 Go 测试、mygo vet 检查与 JS 汉化引擎测试。
@@ -137,9 +137,30 @@ try {
     Invoke-Native 'go' $buildArgs
 
     $outDir = Join-Path $outRoot ("{0}" -f ($Platform -replace '/', '-'))
-    $exePath = Join-Path $outDir 'AgentToCN.exe'
-    if (-not (Test-Path -LiteralPath $exePath)) {
-        throw "构建完成但未找到输出文件: $exePath"
+    $builtExePath = Join-Path $outDir 'AgentToCN.exe'
+    if (-not (Test-Path -LiteralPath $builtExePath)) {
+        throw "构建完成但未找到输出文件: $builtExePath"
+    }
+    $versionText = if ($Version) {
+        $Version
+    }
+    else {
+        $mygoConfig = Get-Content -LiteralPath (Join-Path $projectDir 'mygo.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $mygoConfig.version
+    }
+    $versionText = ("$versionText").Trim() -replace '^v', ''
+    if (-not $versionText) {
+        throw '无法确定构建版本号，请检查 mygo.json 的 version 或 -Version 参数。'
+    }
+    $exeName = "AgentToCN-v$versionText.exe"
+    $exePath = Join-Path $outDir $exeName
+    Move-Item -LiteralPath $builtExePath -Destination $exePath -Force
+    $fileListPath = Join-Path $outDir '.mygo-files'
+    if (Test-Path -LiteralPath $fileListPath) {
+        $fileList = Get-Content -LiteralPath $fileListPath | ForEach-Object {
+            if ($_ -eq 'AgentToCN.exe') { $exeName } else { $_ }
+        }
+        Set-Content -LiteralPath $fileListPath -Value $fileList -Encoding ASCII
     }
     $sizeMB = [math]::Round((Get-Item -LiteralPath $exePath).Length / 1MB, 2)
     Write-Host ''
