@@ -1,0 +1,20 @@
+{
+  "name": "cc-zh-cn",
+  "displayName": "Claude Code 中文本地化",
+  "version": "2.30.0",
+  "description": "为 Claude Code 提供简体中文界面、本地化提示和渐进式 CLI patch。使用统计默认开启，可用 /zh stats off 关闭。",
+  "author": {
+    "name": "taekchef"
+  },
+  "homepage": "https://github.com/taekchef/claude-code-zh-cn",
+  "repository": "https://github.com/taekchef/claude-code-zh-cn",
+  "license": "MIT",
+  "keywords": [
+    "localization",
+    "chinese",
+    "claude-code"
+  ],
+  "defaultEnabled": true,
+  "hooks": "./hooks.json",
+  "outputStyles": "./output-styles/"
+}

@@ -1,0 +1,35 @@
+<svg width="207" height="207" viewBox="0 0 207 207" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="arch">
+      <path d="M175.277 181.636C185.19 189.071 200.06 184.115 186.429 170.484C145.536 130.83 154.211 21.7824 103.404 21.7824C52.598 21.7824 61.2723 130.83 20.3794 170.484C5.50927 185.354 21.6186 189.071 31.532 181.636C69.9465 155.614 67.4682 109.764 103.404 109.764C139.341 109.764 136.862 155.614 175.277 181.636Z"/>
+    </clipPath>
+    <radialGradient id="agYellow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFE432"/>
+      <stop offset="70%" stop-color="#FFE432"/>
+      <stop offset="100%" stop-color="#FFE432" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="agRed" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FC413D"/>
+      <stop offset="70%" stop-color="#FC413D"/>
+      <stop offset="100%" stop-color="#FC413D" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="agGreen" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00B95C"/>
+      <stop offset="70%" stop-color="#00B95C"/>
+      <stop offset="100%" stop-color="#00B95C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="agLightBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#749BFF"/>
+      <stop offset="55%" stop-color="#749BFF"/>
+      <stop offset="100%" stop-color="#749BFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g clip-path="url(#arch)">
+    <rect width="207" height="207" fill="#FFFFFF"/>
+    <path d="M0 96 Q103 54 207 96 L207 207 L0 207 Z" fill="#3186FF"/>
+    <ellipse cx="68" cy="34" rx="52" ry="40" fill="url(#agYellow)"/>
+    <ellipse cx="140" cy="36" rx="54" ry="42" fill="url(#agRed)"/>
+    <ellipse cx="55" cy="68" rx="38" ry="34" fill="url(#agGreen)"/>
+    <ellipse cx="180" cy="105" rx="36" ry="48" fill="url(#agLightBlue)"/>
+  </g>
+</svg>
