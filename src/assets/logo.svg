@@ -2,34 +2,16 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0b1120" />
-      <stop offset="50%" stop-color="#0f172a" />
-      <stop offset="100%" stop-color="#1e293b" />
+      <stop offset="0%" stop-color="#d6eeff" />
+      <stop offset="55%" stop-color="#c8e6ff" />
+      <stop offset="100%" stop-color="#b6dcff" />
     </linearGradient>
-    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.7" />
-      <stop offset="50%" stop-color="#2ca9bc" stop-opacity="0.3" />
-      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.15" />
-    </linearGradient>
-    <linearGradient id="glyphGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8" />
-      <stop offset="50%" stop-color="#2ca9bc" />
-      <stop offset="100%" stop-color="#06b6d4" />
-    </linearGradient>
-    <radialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.25" />
-      <stop offset="100%" stop-color="#0284c7" stop-opacity="0" />
-    </radialGradient>
   </defs>
 
-  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="12" />
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bgGrad)" />
+  <rect x="27" y="27" width="458" height="458" rx="109" stroke="#ffffff" stroke-opacity="0.55" stroke-width="6" />
 
-  <circle cx="256" cy="256" r="160" fill="url(#centerGlow)" />
-
-  <path d="M 331.5 180.5 A 106.7 106.7 0 1 0 362.7 256 H 256"
-        fill="none"
-        stroke="url(#glyphGrad)"
-        stroke-width="44"
-        stroke-linecap="round"
-        stroke-linejoin="round" />
+  <path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"
+        fill="#001e31"
+        transform="translate(111.83 401.99) scale(0.30415)" />
 </svg>
