@@ -2,20 +2,20 @@ package patcher
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
 
 const (
 	ccPluginDirName    = "claude-code-zh-cn"
-	ccOfficialPluginID = "cc-zh-cn@claude-code-zh-cn"
+	ccPluginRoot       = "claude-code/plugin"
 	ccOwnedCommandText = "This command is handled by the claude-code-zh-cn UserPromptSubmit hook"
 )
 
@@ -38,24 +38,14 @@ func claudeCodePluginDir() string {
 	return filepath.Join(claudeConfigDir(), "plugins", ccPluginDirName)
 }
 
-func claudeCodeSettingsPath() string {
-	return filepath.Join(claudeConfigDir(), "settings.json")
-}
-
-// FindClaudeCodeCorePath 探测 Claude Code CLI 的核心文件：npm 版 cli.js、原生 claude.exe 或独立安装的 claude.exe。
 func FindClaudeCodeCorePath() string {
-	if explicit := os.Getenv("ZH_CN_REAL_CLAUDE"); explicit != "" {
-		if fi, err := os.Stat(explicit); err == nil && !fi.IsDir() {
-			return explicit
-		}
+	if explicit := os.Getenv("ZH_CN_REAL_CLAUDE"); explicit != "" && fileExists(explicit) {
+		return explicit
 	}
 	appData := os.Getenv("APPDATA")
 	home := claudeUserHome()
 	var npmCandidates []string
 	addNpmRoot := func(root string) {
-		if root == "" {
-			return
-		}
 		pkg := filepath.Join(root, "node_modules", "@anthropic-ai", "claude-code")
 		npmCandidates = append(npmCandidates,
 			filepath.Join(pkg, "cli.js"),
@@ -77,8 +67,7 @@ func FindClaudeCodeCorePath() string {
 		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = resolved
 		}
-		lower := strings.ToLower(exe)
-		if strings.HasSuffix(lower, ".exe") {
+		if isClaudeCodeNativeExe(exe) {
 			nativeCandidates = append([]string{exe}, nativeCandidates...)
 		} else {
 			dir := filepath.Dir(exe)
@@ -91,200 +80,52 @@ func FindClaudeCodeCorePath() string {
 			}, npmCandidates...)
 		}
 	}
-	for _, p := range npmCandidates {
-		if p == "" {
-			continue
-		}
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return filepath.Clean(p)
+	for _, path := range append(npmCandidates, nativeCandidates...) {
+		if fileExists(path) {
+			return filepath.Clean(path)
 		}
 	}
-	for _, p := range nativeCandidates {
-		if p == "" {
-			continue
-		}
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return filepath.Clean(p)
-		}
-	}
-	if len(npmCandidates) > 0 {
-		return filepath.Clean(npmCandidates[0])
-	}
-	return ""
+	return filepath.Clean(npmCandidates[0])
 }
 
 func isClaudeCodeNpmCLI(corePath string) bool {
 	return strings.EqualFold(filepath.Base(corePath), "cli.js")
 }
 
+func isClaudeCodeNativeExe(corePath string) bool {
+	return strings.EqualFold(filepath.Ext(corePath), ".exe")
+}
+
 func isClaudeCodeLocalized(corePath string) bool {
-	pluginDir := claudeCodePluginDir()
-	if fi, err := os.Stat(filepath.Join(pluginDir, "manifest.json")); err == nil && !fi.IsDir() {
+	if fileExists(filepath.Join(claudeCodePluginDir(), "manifest.json")) ||
+		corePath != "" && fileExists(corePath+".zh-cn-repair.json") {
 		return true
-	}
-	if corePath != "" {
-		if fi, err := os.Stat(corePath + ".zh-cn-repair.json"); err == nil && !fi.IsDir() {
-			return true
-		}
 	}
 	if isClaudeCodeNpmCLI(corePath) {
 		if data, err := os.ReadFile(corePath); err == nil && ccLooksPatched(string(data)) {
 			return true
 		}
 	}
-	if settings, err := ccReadSettings(claudeCodeSettingsPath()); err == nil {
-		if lang, _ := settings["language"].(string); lang == "Chinese" {
-			return true
-		}
-	}
-	return false
+	settings, err := ccReadSettings(claudeCodeSettingsPath())
+	return err == nil && settings["language"] == "Chinese"
 }
 
 func hasClaudeCodeBackup(corePath string) bool {
 	if fi, err := os.Stat(claudeCodePluginDir()); err == nil && fi.IsDir() {
 		return true
 	}
-	if corePath != "" {
-		if fi, err := os.Stat(corePath + ".zh-cn-backup"); err == nil && !fi.IsDir() {
-			return true
-		}
-	}
-	settingsDir := filepath.Dir(claudeCodeSettingsPath())
-	if entries, err := os.ReadDir(settingsDir); err == nil {
-		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), "settings.json.zh-cn-backup.") {
-				return true
-			}
-		}
-	}
-	return false
+	return corePath != "" && fileExists(corePath+".zh-cn-backup") || len(ccSettingsBackups(claudeConfigDir())) > 0
 }
 
-func ccReadSettings(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	text := strings.TrimPrefix(string(data), "\ufeff")
-	if strings.TrimSpace(text) == "" {
-		return map[string]any{}, nil
-	}
-	dec := json.NewDecoder(strings.NewReader(text))
-	dec.UseNumber()
-	var settings map[string]any
-	if err := dec.Decode(&settings); err != nil {
-		return nil, err
-	}
-	if settings == nil {
-		settings = map[string]any{}
-	}
-	return settings, nil
-}
-
-func ccWriteSettings(path string, settings map[string]any) error {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(settings); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, buf.Bytes(), 0644)
-}
-
-func ccIsObject(v any) (map[string]any, bool) {
-	m, ok := v.(map[string]any)
-	return m, ok
-}
-
-func ccDeepMerge(base, overlay map[string]any) map[string]any {
-	out := make(map[string]any, len(base))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range overlay {
-		if bm, ok := ccIsObject(out[k]); ok {
-			if om, ok2 := ccIsObject(v); ok2 {
-				out[k] = ccDeepMerge(bm, om)
-				continue
-			}
-		}
-		out[k] = v
-	}
-	return out
-}
-
-func ccReadJSONFile(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	text := strings.TrimPrefix(string(data), "\ufeff")
-	dec := json.NewDecoder(strings.NewReader(text))
-	dec.UseNumber()
-	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil {
-		return nil, err
-	}
-	return obj, nil
-}
-
-func ccBuildSettingsOverlay(patchesFS fs.FS) (map[string]any, error) {
-	read := func(name string) (map[string]any, error) {
-		data, err := fs.ReadFile(patchesFS, name)
-		if err != nil {
-			return nil, err
-		}
-		text := strings.TrimPrefix(string(data), "\ufeff")
-		dec := json.NewDecoder(strings.NewReader(text))
-		dec.UseNumber()
-		var obj map[string]any
-		if err := dec.Decode(&obj); err != nil {
-			return nil, err
-		}
-		return obj, nil
-	}
-	base, err := read("claude-code/plugin/settings-overlay.json")
-	if err != nil {
-		return nil, fmt.Errorf("读取 Claude Code 设置模板失败: %w", err)
-	}
-	verbs, err := read("claude-code/plugin/verbs/zh-CN.json")
-	if err != nil {
-		return nil, fmt.Errorf("读取 Claude Code spinner 动词失败: %w", err)
-	}
-	tips, err := read("claude-code/plugin/tips/zh-CN.json")
-	if err != nil {
-		return nil, fmt.Errorf("读取 Claude Code spinner 提示失败: %w", err)
-	}
-	mode := "replace"
-	if m, _ := verbs["mode"].(string); m == "append" {
-		mode = "append"
-	}
-	verbList, _ := verbs["verbs"].([]any)
-	tipItems, _ := tips["tips"].([]any)
-	tipTexts := make([]any, 0, len(tipItems))
-	for _, item := range tipItems {
-		if obj, ok := ccIsObject(item); ok {
-			if text, ok := obj["text"].(string); ok {
-				tipTexts = append(tipTexts, text)
-			}
-		}
-	}
-	base["spinnerVerbs"] = map[string]any{"mode": mode, "verbs": verbList}
-	base["spinnerTipsOverride"] = map[string]any{"excludeDefault": true, "tips": tipTexts}
-	return base, nil
-}
-
-func ccCopyEmbeddedDir(patchesFS fs.FS, srcRoot, dstRoot string) error {
-	return fs.WalkDir(patchesFS, srcRoot, func(p string, d fs.DirEntry, err error) error {
+func ccCopyPlugin(patchesFS fs.FS, dstRoot string) error {
+	return fs.WalkDir(patchesFS, ccPluginRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel := strings.TrimPrefix(p, srcRoot)
-		rel = strings.TrimPrefix(rel, "/")
+		if p == ccPluginRoot {
+			return nil
+		}
+		rel := strings.TrimPrefix(p, ccPluginRoot+"/")
 		target := filepath.Join(dstRoot, filepath.FromSlash(rel))
 		if d.IsDir() {
 			return os.MkdirAll(target, 0755)
@@ -293,8 +134,12 @@ func ccCopyEmbeddedDir(patchesFS fs.FS, srcRoot, dstRoot string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-			return err
+		if rel == "hooks.json" {
+			// 兼容仍引用无扩展名入口的旧版插件。
+			for _, name := range []string{"session-start", "notification"} {
+				path := "/hooks/" + name
+				data = bytes.ReplaceAll(data, []byte(path+"'"), []byte(path+".cmd'"))
+			}
 		}
 		return os.WriteFile(target, data, 0644)
 	})
@@ -314,178 +159,31 @@ func ccSyncPlugin(patchesFS fs.FS, logFn func(string)) error {
 			_ = os.RemoveAll(filepath.Join(pluginDir, entry.Name()))
 		}
 	}
-	if err := ccCopyEmbeddedDir(patchesFS, "claude-code/plugin", pluginDir); err != nil {
+	if err := ccCopyPlugin(patchesFS, pluginDir); err != nil {
 		return fmt.Errorf("复制 Claude Code 插件失败: %w", err)
-	}
-	hooksPath := filepath.Join(pluginDir, "hooks.json")
-	if data, err := os.ReadFile(hooksPath); err == nil {
-		content := string(data)
-		content = strings.ReplaceAll(content, "/hooks/session-start'", "/hooks/session-start.cmd'")
-		content = strings.ReplaceAll(content, "/hooks/notification'", "/hooks/notification.cmd'")
-		_ = os.WriteFile(hooksPath, []byte(content), 0644)
 	}
 	logFn(fmt.Sprintf("    [+] 已安装 Claude Code 中文插件：%s", pluginDir))
 	return nil
 }
 
-func ccIsStandaloneHook(hook map[string]any, pluginDir string) bool {
-	command, _ := hook["command"].(string)
-	if strings.Contains(command, "ZH_CN_STANDALONE_HOOK=1") {
-		return true
-	}
-	if command != "node" {
-		return false
-	}
-	args, _ := hook["args"].([]any)
-	hasStandalone := false
-	script := ""
-	for i, arg := range args {
-		s, _ := arg.(string)
-		if s == "--standalone" {
-			hasStandalone = true
-		}
-		if i == 0 {
-			script = s
-		}
-	}
-	if !hasStandalone {
-		return false
-	}
-	norm := func(p string) string {
-		return strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")
-	}
-	root := norm(pluginDir)
-	script = norm(script)
-	for _, suffix := range []string{"/hooks/session-start.js", "/hooks/notification.js", "/hooks/user-prompt-submit.js"} {
-		if script == root+suffix {
-			return true
-		}
-	}
-	return false
-}
-
-func ccReconcileStandaloneHooks(settings map[string]any, pluginDir string) {
-	hooks, _ := ccIsObject(settings["hooks"])
-	if hooks == nil {
-		hooks = map[string]any{}
-	}
-	for eventName, rawEntries := range hooks {
-		entries, ok := rawEntries.([]any)
-		if !ok {
-			continue
-		}
-		next := make([]any, 0, len(entries))
-		for _, rawEntry := range entries {
-			entry, ok := ccIsObject(rawEntry)
-			if !ok {
-				next = append(next, rawEntry)
-				continue
-			}
-			rawHooks, ok := entry["hooks"].([]any)
-			if !ok {
-				next = append(next, rawEntry)
-				continue
-			}
-			kept := make([]any, 0, len(rawHooks))
-			for _, rawHook := range rawHooks {
-				hook, ok := ccIsObject(rawHook)
-				if ok && ccIsStandaloneHook(hook, pluginDir) {
-					continue
-				}
-				kept = append(kept, rawHook)
-			}
-			if len(kept) == 0 {
-				continue
-			}
-			if len(kept) != len(rawHooks) {
-				copyEntry := make(map[string]any, len(entry))
-				for k, v := range entry {
-					copyEntry[k] = v
-				}
-				copyEntry["hooks"] = kept
-				next = append(next, copyEntry)
-			} else {
-				next = append(next, rawEntry)
-			}
-		}
-		if len(next) > 0 {
-			hooks[eventName] = next
-		} else {
-			delete(hooks, eventName)
-		}
-	}
-	enabledPlugins, _ := ccIsObject(settings["enabledPlugins"])
-	if enabledPlugins == nil {
-		enabledPlugins = map[string]any{}
-	}
-	enabledPlugins[ccOfficialPluginID] = false
-	settings["enabledPlugins"] = enabledPlugins
-
-	hookPath := func(name string) string {
-		return filepath.Join(pluginDir, "hooks", name)
-	}
-	appendHook := func(event string, entry map[string]any) {
-		list, _ := hooks[event].([]any)
-		hooks[event] = append(list, entry)
-	}
-	appendHook("SessionStart", map[string]any{
-		"matcher": "startup|resume|clear|compact",
-		"hooks": []any{map[string]any{
-			"type": "command", "command": "node",
-			"args": []any{hookPath("session-start.js"), "--standalone"}, "async": false,
-		}},
-	})
-	appendHook("Notification", map[string]any{
-		"matcher": "",
-		"hooks": []any{map[string]any{
-			"type": "command", "command": "node",
-			"args": []any{hookPath("notification.js"), "--standalone"}, "async": false, "timeout": 10,
-		}},
-	})
-	appendHook("UserPromptSubmit", map[string]any{
-		"matcher": "",
-		"hooks": []any{map[string]any{
-			"type": "command", "command": "node",
-			"args": []any{hookPath("user-prompt-submit.js"), "--standalone"}, "async": false, "timeout": 120,
-		}},
-	})
-	settings["hooks"] = hooks
-}
-
-func ccPruneSettingsBackups(settingsDir string) {
-	entries, err := os.ReadDir(settingsDir)
-	if err != nil {
-		return
-	}
-	var names []string
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "settings.json.zh-cn-backup.") {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	for len(names) > 5 {
-		_ = os.Remove(filepath.Join(settingsDir, names[0]))
-		names = names[1:]
-	}
-}
+var ccCommands = []string{"chinese", "english", "zh", "en"}
 
 func ccSyncStandaloneCommands(patchesFS fs.FS, logFn func(string)) {
 	commandRoot := filepath.Join(claudeConfigDir(), "commands")
 	if err := os.MkdirAll(commandRoot, 0755); err != nil {
 		return
 	}
-	for _, name := range []string{"chinese", "english", "zh", "en"} {
+	for _, name := range ccCommands {
 		dest := filepath.Join(commandRoot, name+".md")
 		owned := false
 		if data, err := os.ReadFile(dest); err == nil {
-			owned = strings.Contains(string(data), ccOwnedCommandText)
+			owned = bytes.Contains(data, []byte(ccOwnedCommandText))
 		}
 		if _, err := os.Stat(dest); err == nil && !owned {
 			logFn(fmt.Sprintf("    [!] 保留已有用户命令：%s", dest))
 			continue
 		}
-		data, err := fs.ReadFile(patchesFS, "claude-code/plugin/commands/"+name+".md")
+		data, err := fs.ReadFile(patchesFS, ccPluginRoot+"/commands/"+name+".md")
 		if err != nil {
 			continue
 		}
@@ -495,169 +193,12 @@ func ccSyncStandaloneCommands(patchesFS fs.FS, logFn func(string)) {
 
 func ccRemoveStandaloneCommands() {
 	commandRoot := filepath.Join(claudeConfigDir(), "commands")
-	for _, name := range []string{"chinese", "english", "zh", "en"} {
+	for _, name := range ccCommands {
 		dest := filepath.Join(commandRoot, name+".md")
-		if data, err := os.ReadFile(dest); err == nil && strings.Contains(string(data), ccOwnedCommandText) {
+		if data, err := os.ReadFile(dest); err == nil && bytes.Contains(data, []byte(ccOwnedCommandText)) {
 			_ = os.Remove(dest)
 		}
 	}
-}
-
-func ccMergeSettings(patchesFS fs.FS, logFn func(string)) error {
-	settingsPath := claudeCodeSettingsPath()
-	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
-		return fmt.Errorf("创建 Claude 配置目录失败: %w", err)
-	}
-	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
-		if err := os.WriteFile(settingsPath, []byte("{}"), 0644); err != nil {
-			return fmt.Errorf("创建 settings.json 失败: %w", err)
-		}
-	}
-	settings, err := ccReadSettings(settingsPath)
-	if err != nil {
-		return fmt.Errorf("解析 settings.json 失败: %w", err)
-	}
-	backupPath := settingsPath + ".zh-cn-backup." + time.Now().Format("20060102150405")
-	if data, err := os.ReadFile(settingsPath); err == nil {
-		if err := os.WriteFile(backupPath, data, 0644); err == nil {
-			logFn(fmt.Sprintf("    [+] 已备份 settings.json -> %s", backupPath))
-		}
-		ccPruneSettingsBackups(filepath.Dir(settingsPath))
-	}
-	overlay, err := ccBuildSettingsOverlay(patchesFS)
-	if err != nil {
-		return err
-	}
-	merged := ccDeepMerge(settings, overlay)
-	ccReconcileStandaloneHooks(merged, claudeCodePluginDir())
-	if err := ccWriteSettings(settingsPath, merged); err != nil {
-		return fmt.Errorf("写入 settings.json 失败: %w", err)
-	}
-	logFn("    [+] 已更新 settings.json（中文回复、spinner 动词/提示与独立 Hook）")
-	return nil
-}
-
-func ccCleanSettings(settingsPath, pluginDir string) error {
-	settings, err := ccReadSettings(settingsPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	changed := false
-	for _, key := range []string{"language", "spinnerTipsEnabled", "spinnerTipsOverride", "spinnerVerbs"} {
-		if _, ok := settings[key]; ok {
-			delete(settings, key)
-			changed = true
-		}
-	}
-	if enabledPlugins, ok := ccIsObject(settings["enabledPlugins"]); ok {
-		for _, id := range []string{ccOfficialPluginID, "claude-code-zh-cn@claude-code-zh-cn", "claude-code-zh-cn@local-zh-cn"} {
-			if _, ok := enabledPlugins[id]; ok {
-				delete(enabledPlugins, id)
-				changed = true
-			}
-		}
-		if len(enabledPlugins) == 0 {
-			delete(settings, "enabledPlugins")
-		}
-	}
-	if marketplaces, ok := ccIsObject(settings["extraKnownMarketplaces"]); ok {
-		for _, name := range []string{"claude-code-zh-cn", "local-zh-cn"} {
-			if _, ok := marketplaces[name]; ok {
-				delete(marketplaces, name)
-				changed = true
-			}
-		}
-		if len(marketplaces) == 0 {
-			delete(settings, "extraKnownMarketplaces")
-		}
-	}
-	if hooks, ok := ccIsObject(settings["hooks"]); ok {
-		for eventName, rawEntries := range hooks {
-			entries, ok := rawEntries.([]any)
-			if !ok {
-				continue
-			}
-			next := make([]any, 0, len(entries))
-			for _, rawEntry := range entries {
-				entry, ok := ccIsObject(rawEntry)
-				if !ok {
-					next = append(next, rawEntry)
-					continue
-				}
-				rawHooks, ok := entry["hooks"].([]any)
-				if !ok {
-					next = append(next, rawEntry)
-					continue
-				}
-				kept := make([]any, 0, len(rawHooks))
-				for _, rawHook := range rawHooks {
-					hook, ok := ccIsObject(rawHook)
-					if ok && ccHookBelongsToPlugin(hook, pluginDir) {
-						changed = true
-						continue
-					}
-					kept = append(kept, rawHook)
-				}
-				if len(kept) == 0 {
-					continue
-				}
-				if len(kept) != len(rawHooks) {
-					copyEntry := make(map[string]any, len(entry))
-					for k, v := range entry {
-						copyEntry[k] = v
-					}
-					copyEntry["hooks"] = kept
-					next = append(next, copyEntry)
-				} else {
-					next = append(next, rawEntry)
-				}
-			}
-			if len(next) > 0 {
-				hooks[eventName] = next
-			} else {
-				delete(hooks, eventName)
-			}
-		}
-		if len(hooks) == 0 {
-			delete(settings, "hooks")
-		}
-	}
-	if !changed {
-		return nil
-	}
-	return ccWriteSettings(settingsPath, settings)
-}
-
-func ccHookBelongsToPlugin(hook map[string]any, pluginDir string) bool {
-	if ccIsStandaloneHook(hook, pluginDir) {
-		return true
-	}
-	norm := func(p string) string {
-		return strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")
-	}
-	root := norm(pluginDir)
-	command, _ := hook["command"].(string)
-	command = norm(command)
-	if strings.Contains(command, "ZH_CN_STANDALONE_HOOK=1") {
-		return true
-	}
-	if strings.Contains(command, root+"/hooks/") || strings.Contains(command, root+"/hooks-handlers/") {
-		return true
-	}
-	if args, ok := hook["args"].([]any); ok {
-		for _, arg := range args {
-			if s, ok := arg.(string); ok {
-				s = norm(s)
-				if strings.HasPrefix(s, root+"/hooks/") || strings.HasPrefix(s, root+"/hooks-handlers/") {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func applyClaudeCodePatch(corePath string, patchesFS fs.FS, logFn func(string)) error {
@@ -673,40 +214,16 @@ func applyClaudeCodePatch(corePath string, patchesFS fs.FS, logFn func(string)) 
 	ccSyncStandaloneCommands(patchesFS, logFn)
 	_ = os.WriteFile(filepath.Join(claudeCodePluginDir(), ".official-fallback-disabled"), []byte("standalone"), 0644)
 
-	if corePath != "" {
-		if fi, err := os.Stat(corePath); err == nil && !fi.IsDir() {
-			if isClaudeCodeNpmCLI(corePath) {
-				logFn("[*] 正在修补 npm 版 cli.js 硬编码界面文案...")
-				status, count := ccPatchCLIFile(corePath, patchesFS, logFn)
-				switch status {
-				case "ok":
-					logFn(fmt.Sprintf("    [+] 已修补 cli.js（%d 处硬编码文字）", count))
-				case "partial":
-					logFn(fmt.Sprintf("    [!] 已修补 cli.js（%d 处），当前版本仍有少量未覆盖文案", count))
-				case "noop":
-					logFn("    [OK] cli.js 已是最新汉化状态，无需改动。")
-				case "validation-failed":
-					logFn("    [!] cli.js 补丁未通过语法校验，已保持原样（插件与中文设置仍生效）。")
-				default:
-					logFn("    [!] cli.js 补丁未完成，CLI 保持原样可用。")
-				}
-				if status == "ok" || status == "partial" || status == "noop" {
-					version := ""
-					if data, err := os.ReadFile(corePath); err == nil {
-						version = ccReadVersionComment(string(data))
-					}
-					if version != "" {
-						_ = os.WriteFile(filepath.Join(claudeCodePluginDir(), ".patched-version"), []byte(version+"|go"), 0644)
-					}
-				}
-			} else if isClaudeCodeNativeExe(corePath) {
-				ccPatchNativeBinary(corePath, logFn)
-			} else {
-				logFn("[!] 未识别的 Claude Code 核心文件类型，已跳过 CLI 界面补丁。")
-			}
-		} else {
-			logFn(fmt.Sprintf("    [!] 未找到 Claude Code 核心文件：%s，已跳过 CLI 界面补丁。", corePath))
-		}
+	switch {
+	case corePath == "":
+	case !fileExists(corePath):
+		logFn(fmt.Sprintf("    [!] 未找到 Claude Code 核心文件：%s，已跳过 CLI 界面补丁。", corePath))
+	case isClaudeCodeNpmCLI(corePath):
+		ccPatchNpmCLI(corePath, patchesFS, logFn)
+	case isClaudeCodeNativeExe(corePath):
+		ccPatchNativeBinary(corePath, logFn)
+	default:
+		logFn("[!] 未识别的 Claude Code 核心文件类型，已跳过 CLI 界面补丁。")
 	}
 	logFn("[OK] Claude Code 中文插件与设置写入完成，重启 Claude Code 后生效。")
 	return nil
@@ -714,9 +231,9 @@ func applyClaudeCodePatch(corePath string, patchesFS fs.FS, logFn func(string)) 
 
 func restoreClaudeCodePatch(corePath string, logFn func(string)) error {
 	restored := false
-	if corePath != "" && isClaudeCodeNpmCLI(corePath) {
+	if isClaudeCodeNpmCLI(corePath) {
 		backup := corePath + ".zh-cn-backup"
-		if fi, err := os.Stat(backup); err == nil && !fi.IsDir() {
+		if fileExists(backup) {
 			if err := copyFile(backup, corePath); err != nil {
 				return fmt.Errorf("还原 cli.js 失败: %w", err)
 			}
@@ -725,7 +242,7 @@ func restoreClaudeCodePatch(corePath string, logFn func(string)) error {
 			restored = true
 		}
 	}
-	if corePath != "" && isClaudeCodeNativeExe(corePath) {
+	if isClaudeCodeNativeExe(corePath) {
 		ccRestoreNativeBinary(corePath, logFn)
 	}
 	if err := ccCleanSettings(claudeCodeSettingsPath(), claudeCodePluginDir()); err != nil {
@@ -742,7 +259,7 @@ func restoreClaudeCodePatch(corePath string, logFn func(string)) error {
 			logFn("    [+] 已移除 Claude Code 中文插件目录。")
 		}
 	}
-	if !restored && corePath != "" && isClaudeCodeNpmCLI(corePath) {
+	if !restored && isClaudeCodeNpmCLI(corePath) {
 		logFn("    [提示] 未找到 cli.js 备份；如界面仍为中文，可运行 npm install -g @anthropic-ai/claude-code 重新安装。")
 	}
 	logFn("[OK] 还原完成，已恢复为英文原版。")
@@ -750,14 +267,87 @@ func restoreClaudeCodePatch(corePath string, logFn func(string)) error {
 }
 
 func launchClaudeCode(corePath string) error {
-	if corePath != "" {
-		if fi, err := os.Stat(corePath); err == nil && !fi.IsDir() {
-			if strings.EqualFold(filepath.Ext(corePath), ".exe") {
-				cmd := exec.Command("cmd.exe", "/c", "start", "Claude Code", corePath)
-				return cmd.Start()
-			}
-		}
+	if isClaudeCodeNativeExe(corePath) && fileExists(corePath) {
+		return exec.Command("cmd.exe", "/c", "start", "Claude Code", corePath).Start()
 	}
-	cmd := exec.Command("cmd.exe", "/c", "start", "Claude Code", "cmd.exe", "/k", "claude")
-	return cmd.Start()
+	return exec.Command("cmd.exe", "/c", "start", "Claude Code", "cmd.exe", "/k", "claude").Start()
+}
+
+func ccNativeRepairScript() (string, string, error) {
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		return "", "", fmt.Errorf("未找到 Node.js")
+	}
+	script := filepath.Join(claudeCodePluginDir(), "scripts", "native-repair.js")
+	if !fileExists(script) {
+		return "", "", fmt.Errorf("未找到原生修补脚本：%s", script)
+	}
+	return nodePath, script, nil
+}
+
+// ccPatchNativeBinary 调用插件自带的 native-repair.js 修补原生 Claude Code 可执行文件。
+func ccPatchNativeBinary(corePath string, logFn func(string)) {
+	nodePath, script, err := ccNativeRepairScript()
+	if err != nil {
+		logFn(fmt.Sprintf("    [!] %v，跳过原生 Claude Code 界面修补（插件与中文设置仍生效）。", err))
+		return
+	}
+	logFn("[*] 正在修补原生 Claude Code 可执行文件（首次可能需要数十秒）...")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := hiddenCmdContext(ctx, nodePath, script, corePath, claudeCodePluginDir())
+	cmd.Dir = claudeCodePluginDir()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		logFn(fmt.Sprintf("    [!] 原生 Claude Code 界面修补失败：%s", msg))
+		logFn("    [提示] 中文插件与设置已生效；请关闭所有 Claude Code 窗口后重试。")
+		return
+	}
+	var result struct {
+		Version string `json:"version"`
+		Patched int    `json:"patched"`
+		Changed bool   `json:"changed"`
+	}
+	out := strings.TrimSpace(stdout.String())
+	if idx := strings.LastIndex(out, "\n"); idx >= 0 {
+		out = strings.TrimSpace(out[idx+1:])
+	}
+	_ = json.Unmarshal([]byte(out), &result)
+	switch {
+	case result.Version != "" && result.Changed:
+		logFn(fmt.Sprintf("    [+] 已修补原生 Claude Code（版本 %s，%d 处界面文案）。", result.Version, result.Patched))
+	case result.Version != "":
+		logFn(fmt.Sprintf("    [OK] 原生 Claude Code（版本 %s）已是最新汉化状态。", result.Version))
+	default:
+		logFn("    [+] 原生 Claude Code 界面修补完成。")
+	}
+}
+
+// ccRestoreNativeBinary 调用 native-repair.js 从备份还原原生 Claude Code 可执行文件。
+func ccRestoreNativeBinary(corePath string, logFn func(string)) {
+	backup := corePath + ".zh-cn-backup"
+	if !fileExists(backup) {
+		return
+	}
+	nodePath, script, err := ccNativeRepairScript()
+	if err != nil {
+		logFn(fmt.Sprintf("    [!] %v，无法还原原生 Claude Code 可执行文件。", err))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := hiddenCmdContext(ctx, nodePath, script, "restore", corePath, claudeCodePluginDir())
+	cmd.Dir = claudeCodePluginDir()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		logFn(fmt.Sprintf("    [!] 还原原生 Claude Code 失败：%s", strings.TrimSpace(string(out))))
+		return
+	}
+	logFn("    [+] 已还原原生 Claude Code 可执行文件。")
 }

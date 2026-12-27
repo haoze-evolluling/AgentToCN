@@ -22,22 +22,20 @@ func ccBT(s string) string {
 	return strings.ReplaceAll(s, "§", "`")
 }
 
-func (p *ccPatcher) tryReplace(from, to string) bool {
+func (p *ccPatcher) tryReplace(from, to string) {
 	if strings.Contains(p.s, from) {
 		p.s = strings.ReplaceAll(p.s, from, to)
 		p.count++
-		return true
 	}
-	return false
 }
 
-func (p *ccPatcher) tryRegexReplace(pattern string, repl func(m regexp2.Match) string) bool {
+func (p *ccPatcher) tryRegexReplace(pattern string, repl func(m regexp2.Match) string) {
 	re, err := regexp2.Compile(pattern, 0)
 	if err != nil {
 		if p.logFn != nil {
 			p.logFn(fmt.Sprintf("    [!] 跳过无效结构规则: %v", err))
 		}
-		return false
+		return
 	}
 	re.MatchTimeout = 5 * time.Second
 	hit := false
@@ -52,13 +50,12 @@ func (p *ccPatcher) tryRegexReplace(pattern string, repl func(m regexp2.Match) s
 		if p.logFn != nil {
 			p.logFn(fmt.Sprintf("    [!] 结构规则执行失败: %v", err))
 		}
-		return false
+		return
 	}
 	if hit {
 		p.s = out
 		p.count++
 	}
-	return hit
 }
 
 func ccGroup(m regexp2.Match, n int) string {
@@ -221,9 +218,9 @@ func (p *ccPatcher) installCommonVisibleResidueLocalization() {
 	p.tryRegexReplace(`([A-Za-z0-9_$]+(?:\.default)?)\.createElement\(([A-Za-z0-9_$]+),null,\1\.createElement\(([A-Za-z0-9_$]+),\{chord:"enter",action:"confirm"\}\),\1\.createElement\([A-Za-z0-9_$]+,\{action:"confirm:no",context:"Confirmation",fallback:"Esc",description:"cancel"\}\)\)`, func(m regexp2.Match) string {
 		return ccGroup(m, 1) + ".createElement(" + ccGroup(m, 2) + `,null,"Enter 确认","Esc 取消")`
 	})
-	p.tryRegexReplace(`" for agents"`, func(m regexp2.Match) string { return `" 查看 Agent"` })
-	p.tryRegexReplace(`"for agents"`, func(m regexp2.Match) string { return `"查看 Agent"` })
-	p.tryRegexReplace(`"again "`, func(m regexp2.Match) string { return `"再次 "` })
+	p.tryReplace(`" for agents"`, `" 查看 Agent"`)
+	p.tryReplace(`"for agents"`, `"查看 Agent"`)
+	p.tryReplace(`"again "`, `"再次 "`)
 }
 
 func (p *ccPatcher) installWorkflowLifecycleResidueLocalization() {
@@ -276,7 +273,7 @@ func (p *ccPatcher) installVisibleLineCountLocalization() {
 }
 
 func (p *ccPatcher) installCli233DisplayResidueLocalization() {
-	p.tryRegexReplace(`"Waiting for API response"`, func(m regexp2.Match) string { return `"等待 API 响应"` })
+	p.tryReplace(`"Waiting for API response"`, `"等待 API 响应"`)
 	p.tryRegexReplace(`children:\[" \\xB7 will retry in ",([A-Za-z0-9_$]+)," \\xB7 check your network"\]`, func(m regexp2.Match) string {
 		return `children:[" \xB7 将在 ",` + ccGroup(m, 1) + `," 后重试 \xB7 请检查网络"]`
 	})
@@ -295,8 +292,8 @@ func (p *ccPatcher) installGoalActiveIndicatorLocalization() {
 }
 
 func (p *ccPatcher) installGoalDisplayLocalization() {
-	p.tryRegexReplace(`"Goal could not be achieved"`, func(m regexp2.Match) string { return `"未能达成目标"` })
-	p.tryRegexReplace(`"Goal achieved"`, func(m regexp2.Match) string { return `"目标已达成"` })
+	p.tryReplace(`"Goal could not be achieved"`, `"未能达成目标"`)
+	p.tryReplace(`"Goal achieved"`, `"目标已达成"`)
 	p.tryRegexReplace(`"Goal not yet met\\u2026 continuing"`, func(m regexp2.Match) string { return `"目标尚未达成…继续执行"` })
 	p.tryRegexReplace(`children:\["Goal: ",([A-Za-z0-9_$]+(?:\.[A-Za-z0-9_$]+)?)\]`, func(m regexp2.Match) string {
 		return `children:["目标：",` + ccGroup(m, 1) + `]`
@@ -589,8 +586,8 @@ func (p *ccPatcher) installCli233ResidualUILocalization() {
 	p.tryRegexReplace(ccBT(`§disconnected \$\{([^}]+)\}§`), func(m regexp2.Match) string {
 		return "`已断开 ${" + ccGroup(m, 1) + "}`"
 	})
-	p.tryRegexReplace(`,i="Ready",`, func(m regexp2.Match) string { return `,i="就绪",` })
-	p.tryRegexReplace(`,i="Connected",`, func(m regexp2.Match) string { return `,i="已连接",` })
+	p.tryReplace(`,i="Ready",`, `,i="就绪",`)
+	p.tryReplace(`,i="Connected",`, `,i="已连接",`)
 	p.tryReplace(`,E4t={review:"Ready for review",blocked:"Needs input",working:"Working",done:"Completed"}`, `,E4t={review:"待审核",blocked:"需要输入",working:"进行中",done:"已完成"}`)
 	p.tryReplace(`,mKw={review:"",blocked:"Sessions that have a question or need your decision land here",working:"Sessions Claude is actively working on \u2014 they keep running even if you close the terminal",done:"Finished sessions wait here for you to review"}`, `,mKw={review:"",blocked:"需要你决策的会话会出现在这里",working:"Claude 正在积极处理的会话 \u2014 关闭终端后仍在运行",done:"已完成的会话留在这里等待你查看"}`)
 	p.tryRegexReplace(ccBT(`§(\n|\\n)Resume this session with:(\n|\\n)claude \$\{([^}]+)\}--resume \$\{([^}]+)\}(\n|\\n)§`), func(m regexp2.Match) string {
@@ -624,14 +621,9 @@ func (p *ccPatcher) applyMainStructuralPatches() {
 		return `["烘焙了","沏了","翻搅了","琢磨了","烹饪了","嚼了","翻炒了","忙活了"]`
 	})
 	p.tryRegexReplace(`\[((?:"(?:Baked|Brewed|Churned|Cogitated|Cooked|Crunched|Saut(?:é|\\u00e9|\\xE9)ed|Thought|Worked)"[,]?){2,})\]`, func(m regexp2.Match) string {
-		pairs := [][2]string{
-			{"Baked", "烘焙了"}, {"Brewed", "沏了"}, {"Churned", "翻搅了"}, {"Cogitated", "琢磨了"},
-			{"Cooked", "烹饪了"}, {"Crunched", "嚼了"}, {"Sautéed", "翻炒了"}, {"Saut\\u00e9ed", "翻炒了"},
-			{"Saut\\xE9ed", "翻炒了"}, {"Thought", "思考了"}, {"Worked", "忙活了"},
-		}
 		result := m.String()
-		for _, pair := range pairs {
-			result = strings.ReplaceAll(result, `"`+pair[0]+`"`, `"`+pair[1]+`"`)
+		for en, zh := range ccStatusVerbs {
+			result = strings.ReplaceAll(result, `"`+en+`"`, `"`+zh+`"`)
 		}
 		return result
 	})
@@ -639,10 +631,7 @@ func (p *ccPatcher) applyMainStructuralPatches() {
 	tipRe := regexp.MustCompile("`Tip: \\$\\{[^}]+\\}`")
 	if tip := tipRe.FindString(p.s); tip != "" {
 		replaced := strings.Replace(tip, "Tip: ", "💡 ", 1)
-		if strings.Contains(p.s, tip) {
-			p.s = strings.ReplaceAll(p.s, tip, replaced)
-			p.count++
-		}
+		p.tryReplace(tip, replaced)
 	}
 	// 旧版 duration formatter
 	marker := "if(q<60000)"
@@ -724,8 +713,8 @@ func (p *ccPatcher) applyMainStructuralPatches() {
 	p.tryRegexReplace(`title:([A-Za-z0-9_$]+)&&!([A-Za-z0-9_$]+)\?"Bash command \(unsandboxed\)":"Bash command"`, func(m regexp2.Match) string {
 		return "title:" + ccGroup(m, 1) + "&&!" + ccGroup(m, 2) + `?"Bash 命令（未沙盒隔离）":"Bash 命令"`
 	})
-	p.tryRegexReplace(`label:"Yes",value:"yes"`, func(m regexp2.Match) string { return `label:"是",value:"yes"` })
-	p.tryRegexReplace(`label:"No",value:"no"`, func(m regexp2.Match) string { return `label:"否",value:"no"` })
+	p.tryReplace(`label:"Yes",value:"yes"`, `label:"是",value:"yes"`)
+	p.tryReplace(`label:"No",value:"no"`, `label:"否",value:"no"`)
 	p.tryRegexReplace(`([A-Za-z0-9_$]+(?:\.default)?)\.createElement\(([^,]+),\{dimColor:!0\},"Any use of the ",\1\.createElement\(\2,\{bold:!0\},([^)]*)\)," tool"\)`, func(m regexp2.Match) string {
 		f, c, tool := ccGroup(m, 1), ccGroup(m, 2), ccGroup(m, 3)
 		return f + ".createElement(" + c + `,{dimColor:!0},"任意使用 ",` + f + ".createElement(" + c + ",{bold:!0}," + tool + `)," 工具")`

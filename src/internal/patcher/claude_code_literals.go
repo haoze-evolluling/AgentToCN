@@ -8,10 +8,6 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-// 本文件将 taekchef/claude-code-zh-cn 的 patch-cli.js 翻译引擎移植为 Go：
-// 扫描 cli.js 中的真实字符串字面量，按 cli-translations.json 与结构化规则替换，
-// 保留原有语法结构，并在写入前做 JS 语法校验。
-
 const (
 	ccPatchedTraceProbe1 = "安全检查：这是你自己创建"
 	ccPatchedTraceProbe2 = "等待权限确认…"
@@ -21,7 +17,6 @@ const (
 type ccTranslationRule struct {
 	En        string `json:"en"`
 	Zh        string `json:"zh"`
-	ShortZh   string `json:"shortZh,omitempty"`
 	SkipPatch any    `json:"skipPatch,omitempty"`
 }
 
@@ -31,20 +26,20 @@ type ccLiteralPart struct {
 }
 
 type ccLiteral struct {
-	start int
-	end   int
-	text  string
-	quote byte
-	parts []ccLiteralPart
+	start     int
+	end       int
+	text      string
+	quote     byte
+	parts     []ccLiteralPart
+	protected bool
 }
 
 type ccTemplateState struct {
-	start         int
-	parts         []ccLiteralPart
-	textStart     int
-	exprStart     int
-	exprDepth     int
-	recordLiteral bool
+	start     int
+	parts     []ccLiteralPart
+	textStart int
+	exprStart int
+	exprDepth int
 }
 
 func ccIsIdentStart(b byte) bool {
@@ -52,7 +47,7 @@ func ccIsIdentStart(b byte) bool {
 }
 
 func ccIsIdentPart(b byte) bool {
-	return ccIsIdentStart(b) || (b >= '0' && b <= '9')
+	return ccIsIdentStart(b) || ccIsDigit(b)
 }
 
 func ccIsDigit(b byte) bool {
@@ -75,29 +70,13 @@ func ccScanStringLiterals(source string) []ccLiteral {
 	state := "code"
 	i := 0
 	start := -1
-	prevType := "start"
-	prevValue := ""
+	canStartRegex := true
 	var templateStack []*ccTemplateState
-	recordStringLiteral := true
-
-	setPrev := func(typ, value string) {
-		prevType = typ
-		prevValue = value
-	}
 	currentTemplate := func() *ccTemplateState {
 		if len(templateStack) == 0 {
 			return nil
 		}
 		return templateStack[len(templateStack)-1]
-	}
-	canStartRegex := func() bool {
-		switch prevType {
-		case "start", "operator", "open", "comma", "colon", "question", "templateExprStart":
-			return true
-		case "keyword":
-			return ccRegexAllowedKeywords[prevValue]
-		}
-		return false
 	}
 
 	for i < len(source) {
@@ -112,25 +91,16 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				i++
 				continue
 			}
-			if ch == '"' {
+			if ch == '"' || ch == '\'' {
 				start = i
-				recordStringLiteral = !(currentTemplate() != nil && currentTemplate().exprDepth > 0)
-				state = "double"
-				i++
-				continue
-			}
-			if ch == '\'' {
-				start = i
-				recordStringLiteral = !(currentTemplate() != nil && currentTemplate().exprDepth > 0)
-				state = "single"
+				state = "string"
 				i++
 				continue
 			}
 			if ch == '`' {
 				start = i
-				rec := !(currentTemplate() != nil && currentTemplate().exprDepth > 0)
 				templateStack = append(templateStack, &ccTemplateState{
-					start: start, textStart: i + 1, exprStart: -1, recordLiteral: rec,
+					start: start, textStart: i + 1, exprStart: -1,
 				})
 				state = "template"
 				i++
@@ -147,12 +117,12 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				continue
 			}
 			if ch == '/' {
-				if canStartRegex() {
+				if canStartRegex {
 					state = "regex"
 					i++
 					continue
 				}
-				setPrev("operator", "/")
+				canStartRegex = true
 				i++
 				continue
 			}
@@ -161,12 +131,7 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				for j < len(source) && ccIsIdentPart(source[j]) {
 					j++
 				}
-				word := source[i:j]
-				if ccRegexAllowedKeywords[word] {
-					setPrev("keyword", word)
-				} else {
-					setPrev("identifier", word)
-				}
+				canStartRegex = ccRegexAllowedKeywords[source[i:j]]
 				i = j
 				continue
 			}
@@ -174,15 +139,13 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				j := i + 1
 				for j < len(source) {
 					c := source[j]
-					if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f') ||
-						c == '_' || c == 'x' || c == 'X' || c == 'o' || c == 'O' || c == 'b' || c == 'B' ||
-						c == 'e' || c == 'E' || c == '.' || c == '+' || c == '-' {
+					if ccIsDigit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f') || strings.IndexByte("_xXoO.+-", c) >= 0 {
 						j++
 						continue
 					}
 					break
 				}
-				setPrev("number", source[i:j])
+				canStartRegex = false
 				i = j
 				continue
 			}
@@ -190,7 +153,7 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				if tpl := currentTemplate(); tpl != nil && tpl.exprDepth > 0 {
 					tpl.exprDepth++
 				}
-				setPrev("open", "{")
+				canStartRegex = true
 				i++
 				continue
 			}
@@ -201,64 +164,29 @@ func ccScanStringLiterals(source string) []ccLiteral {
 						tpl.parts = append(tpl.parts, ccLiteralPart{isExpr: true, value: source[tpl.exprStart : i+1]})
 						tpl.exprStart = -1
 						tpl.textStart = i + 1
-						setPrev("templateExprEnd", "}")
+						canStartRegex = false
 						state = "template"
 						i++
 						continue
 					}
 				}
-				setPrev("close", "}")
+				canStartRegex = false
 				i++
 				continue
 			}
-			switch ch {
-			case '(', '[':
-				setPrev("open", string(ch))
-			case ')', ']':
-				setPrev("close", string(ch))
-			case ',':
-				setPrev("comma", ",")
-			case ':':
-				setPrev("colon", ":")
-			case '?':
-				setPrev("question", "?")
-			default:
-				if ch == '=' && next == '>' {
-					setPrev("operator", "=>")
-					i += 2
-					continue
-				}
-				setPrev("operator", string(ch))
-			}
+			canStartRegex = ch != ')' && ch != ']'
 			i++
-		case "double":
+		case "string":
 			if ch == '\\' {
 				i += 2
 				continue
 			}
-			if ch == '"' {
-				if recordStringLiteral {
-					literals = append(literals, ccLiteral{start: start, end: i + 1, text: source[start+1 : i], quote: '"'})
+			if ch == source[start] {
+				if len(templateStack) == 0 {
+					literals = append(literals, ccLiteral{start: start, end: i + 1, text: source[start+1 : i], quote: ch})
 				}
-				setPrev("string", "")
+				canStartRegex = false
 				state = "code"
-				i++
-				continue
-			}
-			i++
-		case "single":
-			if ch == '\\' {
-				i += 2
-				continue
-			}
-			if ch == '\'' {
-				if recordStringLiteral {
-					literals = append(literals, ccLiteral{start: start, end: i + 1, text: source[start+1 : i], quote: '\''})
-				}
-				setPrev("string", "")
-				state = "code"
-				i++
-				continue
 			}
 			i++
 		case "template":
@@ -270,16 +198,12 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				tpl := templateStack[len(templateStack)-1]
 				templateStack = templateStack[:len(templateStack)-1]
 				tpl.parts = append(tpl.parts, ccLiteralPart{isExpr: false, value: source[tpl.textStart:i]})
-				if tpl.recordLiteral {
-					var sb strings.Builder
-					for _, part := range tpl.parts {
-						sb.WriteString(part.value)
-					}
+				if len(templateStack) == 0 {
 					literals = append(literals, ccLiteral{
-						start: tpl.start, end: i + 1, text: sb.String(), quote: '`', parts: tpl.parts,
+						start: tpl.start, end: i + 1, text: source[tpl.start+1 : i], quote: '`', parts: tpl.parts,
 					})
 				}
-				setPrev("template", "")
+				canStartRegex = false
 				state = "code"
 				i++
 				continue
@@ -289,7 +213,7 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				tpl.parts = append(tpl.parts, ccLiteralPart{isExpr: false, value: source[tpl.textStart:i]})
 				tpl.exprStart = i
 				tpl.exprDepth = 1
-				setPrev("templateExprStart", "${")
+				canStartRegex = true
 				state = "code"
 				i += 2
 				continue
@@ -322,7 +246,7 @@ func ccScanStringLiterals(source string) []ccLiteral {
 				for i < len(source) && ((source[i] >= 'A' && source[i] <= 'Z') || (source[i] >= 'a' && source[i] <= 'z')) {
 					i++
 				}
-				setPrev("regex", "")
+				canStartRegex = false
 				state = "code"
 				continue
 			}
@@ -374,22 +298,7 @@ func ccJSStringify(s string) string {
 	return sb.String()
 }
 
-func ccEscapeRegExp(text string) string {
-	var sb strings.Builder
-	for _, r := range text {
-		switch r {
-		case '.', '*', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\':
-			sb.WriteByte('\\')
-		}
-		sb.WriteRune(r)
-	}
-	return sb.String()
-}
-
 func ccSplitApostropheLiteral(text string) []string {
-	if !strings.Contains(text, "'") {
-		return []string{text}
-	}
 	segments := strings.Split(text, "'")
 	parts := make([]string, 0, len(segments)*2-1)
 	for i, seg := range segments {
@@ -401,42 +310,20 @@ func ccSplitApostropheLiteral(text string) []string {
 	return parts
 }
 
-func ccEscapeSingleQuotedLiteralContent(text string) string {
-	r := strings.NewReplacer(
-		`\`, `\\`,
-		"\r", `\r`,
-		"\n", `\n`,
-		"\t", `\t`,
-		"\u2028", `\u2028`,
-		"\u2029", `\u2029`,
-		"'", `\'`,
-	)
-	return r.Replace(text)
-}
+var ccSingleQuoteEscaper = strings.NewReplacer(
+	"\r", `\r`,
+	"\n", `\n`,
+	"\t", `\t`,
+	"\u2028", `\u2028`,
+	"\u2029", `\u2029`,
+	"'", `\'`,
+)
 
-func ccEscapeSingleQuotedLiteralNeedleContent(text string) string {
-	r := strings.NewReplacer(
-		"\r", `\r`,
-		"\n", `\n`,
-		"\t", `\t`,
-		"\u2028", `\u2028`,
-		"\u2029", `\u2029`,
-		"'", `\'`,
-	)
-	return r.Replace(text)
-}
-
-func ccIsWordByte(b byte) bool {
-	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '$'
-}
+var ccWordLike = regexp.MustCompile(`^([^A-Za-z0-9_$]*)([A-Za-z][A-Za-z0-9_$]*)([^A-Za-z0-9_$]*)$`)
 
 func ccReplaceLiteralText(text, en, zh string) string {
-	wordLike := regexp.MustCompile(`^([^A-Za-z0-9_$]*)([A-Za-z][A-Za-z0-9_$]*)([^A-Za-z0-9_$]*)$`)
-	if !wordLike.MatchString(en) {
+	if !ccWordLike.MatchString(en) {
 		return strings.ReplaceAll(text, en, zh)
-	}
-	if en == "" {
-		return text
 	}
 	var sb strings.Builder
 	last := 0
@@ -446,9 +333,9 @@ func ccReplaceLiteralText(text, en, zh string) string {
 			break
 		}
 		pos := i + idx
-		beforeOK := pos == 0 || !ccIsWordByte(text[pos-1])
+		beforeOK := pos == 0 || !ccIsIdentPart(text[pos-1])
 		afterPos := pos + len(en)
-		afterOK := afterPos == len(text) || !ccIsWordByte(text[afterPos])
+		afterOK := afterPos == len(text) || !ccIsIdentPart(text[afterPos])
 		if beforeOK && afterOK {
 			sb.WriteString(text[last:pos])
 			sb.WriteString(zh)
@@ -471,7 +358,7 @@ func ccSplitTemplateSegments(text string) []string {
 	for i := 0; i+1 < len(text); {
 		if text[i] == '$' && text[i+1] == '{' {
 			end := strings.IndexByte(text[i+2:], '}')
-			if end >= 0 && end > 0 {
+			if end > 0 {
 				segments = append(segments, text[last:i])
 				i = i + 2 + end + 1
 				last = i
@@ -484,47 +371,50 @@ func ccSplitTemplateSegments(text string) []string {
 	return segments
 }
 
-func ccReplaceWholeTemplateLiteral(lit *ccLiteral, en, zh string) bool {
-	exprCount := 0
-	for _, part := range lit.parts {
-		if part.isExpr {
-			exprCount++
-		}
-	}
-	if exprCount == 0 {
-		return false
-	}
-	enSegments := ccSplitTemplateSegments(en)
-	zhSegments := ccSplitTemplateSegments(zh)
-	if len(enSegments) != exprCount+1 || len(zhSegments) != exprCount+1 {
-		return false
-	}
-	segmentIndex := 0
-	for _, part := range lit.parts {
-		if part.isExpr {
-			continue
-		}
-		if part.value != enSegments[segmentIndex] {
-			return false
-		}
-		segmentIndex++
-	}
-	if segmentIndex != len(enSegments) {
-		return false
-	}
-	textIndex := 0
-	for i := range lit.parts {
-		if lit.parts[i].isExpr {
-			continue
-		}
-		lit.parts[i].value = zhSegments[textIndex]
-		textIndex++
-	}
+func (lit *ccLiteral) rebuildTemplate() {
 	var sb strings.Builder
 	for _, part := range lit.parts {
 		sb.WriteString(part.value)
 	}
 	lit.text = sb.String()
+}
+
+func (lit *ccLiteral) replace(en, zh string) bool {
+	if lit.quote == '`' {
+		if !ccReplaceWholeTemplateLiteral(lit, en, zh) && !ccReplaceTemplateLiteralTextParts(lit.parts, en, zh) {
+			return false
+		}
+		lit.rebuildTemplate()
+		return true
+	}
+	if !strings.Contains(lit.text, en) {
+		return false
+	}
+	updated := ccReplaceLiteralText(lit.text, en, zh)
+	if updated == lit.text {
+		return false
+	}
+	lit.text = updated
+	return true
+}
+
+// 模板按文本、表达式、文本的顺序交替保存，只替换偶数位置的文本。
+func ccReplaceWholeTemplateLiteral(lit *ccLiteral, en, zh string) bool {
+	if len(lit.parts) < 3 || !strings.Contains(en, "${") {
+		return false
+	}
+	from, to := ccSplitTemplateSegments(en), ccSplitTemplateSegments(zh)
+	if len(from) != len(lit.parts)/2+1 || len(to) != len(from) {
+		return false
+	}
+	for i, text := range from {
+		if lit.parts[2*i].value != text {
+			return false
+		}
+	}
+	for i, text := range to {
+		lit.parts[2*i].value = text
+	}
 	return true
 }
 
@@ -544,88 +434,57 @@ func ccReplaceTemplateLiteralTextParts(parts []ccLiteralPart, en, zh string) boo
 	return hit
 }
 
-func ccTranslateFastModeTemplateLiteral(lit *ccLiteral) bool {
-	var exprParts, textParts []int
-	for i, part := range lit.parts {
-		if part.isExpr {
-			exprParts = append(exprParts, i)
-		} else {
-			textParts = append(textParts, i)
-		}
+func (lit *ccLiteral) translateDynamic() bool {
+	if lit.quote != '`' {
+		original := lit.text
+		lit.text = ccApplyDynamicLiteralTranslations(original)
+		return lit.text != original
 	}
-	if len(exprParts) != 1 || len(textParts) != 2 {
+	if len(lit.parts) != 3 {
 		return false
 	}
-	if lit.parts[textParts[0]].value != "Toggle fast mode (" {
+	prefix, suffix := lit.parts[0].value, lit.parts[2].value
+	switch {
+	case prefix == "Toggle fast mode (" && suffix == " only)":
+		lit.parts[0].value, lit.parts[2].value = "切换快速模式（仅 ", "）"
+	case prefix == "Toggle fast mode (" && suffix == ")":
+		lit.parts[0].value, lit.parts[2].value = "切换快速模式（", "）"
+	case prefix == "Use skill \"" && suffix == "\"?":
+		lit.parts[0].value, lit.parts[2].value = "使用技能“", "”？"
+	default:
 		return false
 	}
-	hasOnlySuffix := lit.parts[textParts[1]].value == " only)"
-	if lit.parts[textParts[1]].value != ")" && !hasOnlySuffix {
-		return false
-	}
-	if hasOnlySuffix {
-		lit.parts[textParts[0]].value = "切换快速模式（仅 "
-	} else {
-		lit.parts[textParts[0]].value = "切换快速模式（"
-	}
-	lit.parts[textParts[1]].value = "）"
-	var sb strings.Builder
-	for _, part := range lit.parts {
-		sb.WriteString(part.value)
-	}
-	lit.text = sb.String()
-	return true
-}
-
-func ccTranslateSkillPermissionTemplateLiteral(lit *ccLiteral) bool {
-	var exprParts, textParts []int
-	for i, part := range lit.parts {
-		if part.isExpr {
-			exprParts = append(exprParts, i)
-		} else {
-			textParts = append(textParts, i)
-		}
-	}
-	if len(exprParts) != 1 || len(textParts) != 2 {
-		return false
-	}
-	if lit.parts[textParts[0]].value != `Use skill "` || lit.parts[textParts[1]].value != `"?` {
-		return false
-	}
-	lit.parts[textParts[0]].value = "使用技能“"
-	lit.parts[textParts[1]].value = "”？"
-	var sb strings.Builder
-	for _, part := range lit.parts {
-		sb.WriteString(part.value)
-	}
-	lit.text = sb.String()
+	lit.rebuildTemplate()
 	return true
 }
 
 var ccStatusVerbs = map[string]string{
 	"Baked": "烘焙了", "Brewed": "沏了", "Churned": "翻搅了", "Cogitated": "琢磨了",
-	"Cooked": "烹饪了", "Crunched": "嚼了", "Sautéed": "翻炒了", "Saut\\xE9ed": "翻炒了",
+	"Cooked": "烹饪了", "Crunched": "嚼了", "Sautéed": "翻炒了", "Saut\\u00e9ed": "翻炒了", "Saut\\xE9ed": "翻炒了",
 	"Thought": "思考了", "Worked": "忙活了",
 }
 
+var (
+	ccFastModeRe = regexp.MustCompile(`Toggle fast mode \((Opus [^)]+?)( only)?\)`)
+	ccVerbRe     = regexp.MustCompile(`\b(Baked|Brewed|Churned|Cogitated|Cooked|Crunched|Sautéed|Saut\\xE9ed|Thought|Worked) for \$\{`)
+	ccShellRe    = regexp.MustCompile(`(\$\{[^}]+\}|\d+) shell(s)? still running`)
+)
+
 func ccApplyDynamicLiteralTranslations(text string) string {
 	translated := text
-	fastRe := regexp.MustCompile(`Toggle fast mode \((Opus [^)]+?)( only)?\)`)
-	translated = fastRe.ReplaceAllStringFunc(translated, func(m string) string {
-		sub := fastRe.FindStringSubmatch(m)
+	translated = ccFastModeRe.ReplaceAllStringFunc(translated, func(m string) string {
+		sub := ccFastModeRe.FindStringSubmatch(m)
 		if sub[2] != "" {
 			return "切换快速模式（仅 " + sub[1] + "）"
 		}
 		return "切换快速模式（" + sub[1] + "）"
 	})
-	verbRe := regexp.MustCompile(`\b(Baked|Brewed|Churned|Cogitated|Cooked|Crunched|Sautéed|Saut\\xE9ed|Thought|Worked) for \$\{`)
-	translated = verbRe.ReplaceAllStringFunc(translated, func(m string) string {
-		sub := verbRe.FindStringSubmatch(m)
+	translated = ccVerbRe.ReplaceAllStringFunc(translated, func(m string) string {
+		sub := ccVerbRe.FindStringSubmatch(m)
 		return ccStatusVerbs[sub[1]] + " ${"
 	})
 	translated = strings.ReplaceAll(translated, "ctrl+o to expand", "按 ctrl+o 展开")
-	shellRe := regexp.MustCompile(`(\$\{[^}]+\}|\d+) shell(s)? still running`)
-	translated = shellRe.ReplaceAllString(translated, "$1 个 shell 仍在运行")
+	translated = ccShellRe.ReplaceAllString(translated, "$1 个 shell 仍在运行")
 	translated = strings.ReplaceAll(translated, "Session recap", "会话回顾")
 	translated = strings.ReplaceAll(translated, "Generating recap", "正在生成会话回顾")
 	translated = strings.ReplaceAll(translated, "Recapping conversation", "正在回顾会话")
@@ -639,6 +498,7 @@ var ccProtectedErrorSentinels = []string{
 	"Extra usage is required for long context",
 }
 
+var ccLineContinuation = regexp.MustCompile(`\\(?:\r\n|\r|\n)`)
 var ccProtectedEscapeRe = regexp2.MustCompile(`\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))`, 0)
 
 func ccIsProtectedErrorLiteral(lit ccLiteral) bool {
@@ -666,7 +526,7 @@ func ccIsProtectedErrorLiteral(lit ccLiteral) bool {
 	if err == nil {
 		text = out
 	}
-	text = regexp.MustCompile(`\\(?:\r\n|\r|\n)`).ReplaceAllString(text, "")
+	text = ccLineContinuation.ReplaceAllString(text, "")
 	for _, sentinel := range ccProtectedErrorSentinels {
 		if strings.Contains(text, sentinel) {
 			return true
@@ -707,9 +567,6 @@ var ccSpecialSplitLiteralTranslations = []ccTranslationRule{
 }
 
 func ccShouldSkipTranslationRule(rule ccTranslationRule) bool {
-	if rule.SkipPatch == nil {
-		return false
-	}
 	switch v := rule.SkipPatch.(type) {
 	case bool:
 		return v

@@ -117,7 +117,7 @@ src/
 - Antigravity：词典位于 `patches/locales/zh-CN/`，按通用、对话、工作区、设置拆分为四个 JSON 模块，共 7052 条词条；主要来源于 `antigravity-cn-community/Antigravity-Chinese-Localization`（MIT）。
 - Capy：引擎与词库位于 `patches/capy/capy-zh.js`，包含 8553 条词条与 138 条动态规则；基于 `NJjojoj/capy-zh`（MIT），并补充了少量缺失词条与规则；`patches/capy/main_patch.js` 提供原生菜单、托盘与弹窗映射。
 - Claude Desktop：资源位于 `patches/claude-desktop/`，包含前端语言包、硬编码词库、动态/反向层脚本、斜杠命令词表与运行时本地化脚本；基于 `javaht/claude-desktop-zh-cn`（MIT）。
-- Claude Code：资源位于 `patches/claude-code/`，包含 `plugin/` 插件目录与 `cli-translations.json`；基于 `taekchef/claude-code-zh-cn`（MIT）。
+- Claude Code 的 Go 引擎和插件共用 `patches/claude-code/plugin/cli-translations.json`。插件及词表基于 `taekchef/claude-code-zh-cn`（MIT）。
 
 上游许可文本分别保留在 `patches/locales/LICENSE.Antigravity-Chinese-Localization`、`patches/capy/LICENSE.capy-zh`、`patches/claude-desktop/LICENSE.claude-desktop-zh-cn` 与 `patches/claude-code/LICENSE.claude-code-zh-cn`。
 
