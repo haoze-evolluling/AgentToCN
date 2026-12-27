@@ -10,17 +10,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 const (
-	BlockSize            = 4 * 1024 * 1024 // 4MB default block size for Electron integrity
+	BlockSize            = 4 * 1024 * 1024
 	UnpackedManifestFile = "_unpacked_manifest.json"
 )
 
-// IntegrityInfo holds SHA-256 integrity block hashes for Electron ASAR
 type IntegrityInfo struct {
 	Algorithm string   `json:"algorithm"`
 	Hash      string   `json:"hash"`
@@ -28,7 +27,6 @@ type IntegrityInfo struct {
 	Blocks    []string `json:"blocks"`
 }
 
-// Entry represents a file or directory inside ASAR JSON header
 type Entry struct {
 	Size       int64             `json:"size,omitempty"`
 	Offset     string            `json:"offset,omitempty"`
@@ -39,360 +37,285 @@ type Entry struct {
 	Files      map[string]*Entry `json:"files,omitempty"`
 }
 
-// Header is the top-level structure of ASAR JSON header
 type Header struct {
 	Files map[string]*Entry `json:"files"`
 }
 
-// CalculateIntegrity computes standard Electron integrity info for a byte slice
-func CalculateIntegrity(data []byte) *IntegrityInfo {
-	totalHash := sha256.Sum256(data)
-	var blocks []string
-
-	if len(data) == 0 {
-		blocks = append(blocks, hex.EncodeToString(totalHash[:]))
-	} else {
-		for i := 0; i < len(data); i += BlockSize {
-			end := i + BlockSize
-			if end > len(data) {
-				end = len(data)
-			}
-			blockHash := sha256.Sum256(data[i:end])
-			blocks = append(blocks, hex.EncodeToString(blockHash[:]))
-		}
-	}
-
-	return &IntegrityInfo{
-		Algorithm: "SHA256",
-		Hash:      hex.EncodeToString(totalHash[:]),
-		BlockSize: BlockSize,
-		Blocks:    blocks,
-	}
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
-// ReadHeader parses the JSON header from an ASAR file
+func CalculateIntegrity(data []byte) *IntegrityInfo {
+	hash := sha256Hex(data)
+	// 空文件也有一个完整性块。单块文件直接复用整文件哈希。
+	blocks := []string{hash}
+	if len(data) > BlockSize {
+		blocks = make([]string, 0, (len(data)-1)/BlockSize+1)
+		for block := range slices.Chunk(data, BlockSize) {
+			blocks = append(blocks, sha256Hex(block))
+		}
+	}
+	return &IntegrityInfo{Algorithm: "SHA256", Hash: hash, BlockSize: BlockSize, Blocks: blocks}
+}
+
+type headerPrefix struct {
+	Magic       uint32
+	HeaderSize  uint32
+	PayloadSize uint32
+	JSONLength  uint32
+}
+
 func ReadHeader(asarPath string) (*Header, uint32, error) {
 	f, err := os.Open(asarPath)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to open asar file: %w", err)
 	}
 	defer f.Close()
-
-	var prefix [16]byte
-	if _, err := io.ReadFull(f, prefix[:]); err != nil {
-		return nil, 0, fmt.Errorf("failed to read asar prefix: %w", err)
-	}
-
-	magic := binary.LittleEndian.Uint32(prefix[0:4])
-	headerSize := binary.LittleEndian.Uint32(prefix[4:8])
-	headerPayloadSize := binary.LittleEndian.Uint32(prefix[8:12])
-	jsonLength := binary.LittleEndian.Uint32(prefix[12:16])
-
-	if magic != 4 {
-		return nil, 0, fmt.Errorf("invalid asar format: magic is %d (expected 4)", magic)
-	}
-	if headerSize < jsonLength+8 || headerPayloadSize < jsonLength+4 {
-		return nil, 0, fmt.Errorf("corrupt asar header size: headerSize=%d, jsonLength=%d", headerSize, jsonLength)
-	}
-
-	jsonBytes := make([]byte, jsonLength)
-	if _, err := io.ReadFull(f, jsonBytes); err != nil {
-		return nil, 0, fmt.Errorf("failed to read asar json header: %w", err)
-	}
-
-	var header Header
-	if err := json.Unmarshal(jsonBytes, &header); err != nil {
-		return nil, 0, fmt.Errorf("failed to unmarshal asar json: %w", err)
-	}
-
-	// Payload data offset from start of file is 8 + headerSize
-	payloadOffset := 8 + headerSize
-	return &header, payloadOffset, nil
+	return readHeader(f)
 }
 
-// extractFileEntry writes an archive entry or unpacked file to the target path
-func extractFileEntry(currentPath, relPath, unpackedDir string, entry *Entry, asarFile *os.File, payloadOffset uint32) error {
-	if err := os.MkdirAll(filepath.Dir(currentPath), 0755); err != nil {
+func readHeader(r io.Reader) (*Header, uint32, error) {
+	var prefix headerPrefix
+	if err := binary.Read(r, binary.LittleEndian, &prefix); err != nil {
+		return nil, 0, fmt.Errorf("failed to read asar prefix: %w", err)
+	}
+	if prefix.Magic != 4 {
+		return nil, 0, fmt.Errorf("invalid asar format: magic is %d (expected 4)", prefix.Magic)
+	}
+	if prefix.HeaderSize < prefix.JSONLength+8 || prefix.PayloadSize < prefix.JSONLength+4 {
+		return nil, 0, fmt.Errorf("corrupt asar header size: headerSize=%d, jsonLength=%d", prefix.HeaderSize, prefix.JSONLength)
+	}
+
+	data := make([]byte, prefix.JSONLength)
+	if _, err := io.ReadFull(r, data); err != nil {
+		return nil, 0, fmt.Errorf("failed to read asar json header: %w", err)
+	}
+	var header Header
+	if err := json.Unmarshal(data, &header); err != nil {
+		return nil, 0, fmt.Errorf("failed to unmarshal asar json: %w", err)
+	}
+	return &header, 8 + prefix.HeaderSize, nil
+}
+
+func writeHeader(w io.Writer, root *Entry) error {
+	data, err := json.Marshal(root)
+	if err != nil {
+		return fmt.Errorf("failed to marshal asar json header: %w", err)
+	}
+	length := uint32(len(data))
+	aligned := (length + 3) &^ 3
+	prefix := headerPrefix{Magic: 4, HeaderSize: aligned + 8, PayloadSize: aligned + 4, JSONLength: length}
+	if err := binary.Write(w, binary.LittleEndian, prefix); err != nil {
+		return err
+	}
+	if _, err := w.Write(data); err != nil {
+		return err
+	}
+	if aligned > length {
+		_, err = w.Write(make([]byte, aligned-length))
+	}
+	return err
+}
+
+func Extract(asarPath, destDir string) error {
+	archive, err := os.Open(asarPath)
+	if err != nil {
+		return fmt.Errorf("failed to open asar file: %w", err)
+	}
+	defer archive.Close()
+	header, payloadOffset, err := readHeader(archive)
+	if err != nil {
 		return err
 	}
 
-	// Handle unpacked files (located in <asarPath>.unpacked)
-	if entry.Unpacked {
-		unpackedFile := filepath.Join(unpackedDir, relPath)
-		srcF, err := os.Open(unpackedFile)
-		if err == nil {
-			defer srcF.Close()
-			out, err := os.Create(currentPath)
+	var unpacked []string
+	var extractDir func(string, map[string]*Entry) error
+	extractDir = func(dir string, files map[string]*Entry) error {
+		if err := os.MkdirAll(filepath.Join(destDir, dir), 0755); err != nil {
+			return err
+		}
+		for name, entry := range files {
+			rel := filepath.Join(dir, name)
+			if entry.Files != nil {
+				if err := extractDir(rel, entry.Files); err != nil {
+					return err
+				}
+				continue
+			}
+			dst := filepath.Join(destDir, rel)
+			if filepath.Base(name) != name {
+				if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+					return err
+				}
+			}
+			var err error
+			if entry.Unpacked {
+				unpacked = append(unpacked, filepath.ToSlash(rel))
+				err = extractUnpacked(filepath.Join(asarPath+".unpacked", rel), dst)
+			} else {
+				err = extractPacked(archive, payloadOffset, entry, dst)
+			}
 			if err != nil {
 				return err
 			}
-			defer out.Close()
-			if _, err := io.Copy(out, srcF); err != nil {
-				return fmt.Errorf("copy unpacked file failed for %s: %w", currentPath, err)
-			}
-			return nil
 		}
-
-		// If not found in .unpacked directory, create a blank placeholder
-		out, err := os.Create(currentPath)
-		if err != nil {
-			return err
-		}
-		return out.Close()
+		return nil
 	}
-
-	// Handle zero-size file with empty offset
-	if entry.Size == 0 && entry.Offset == "" {
-		out, err := os.Create(currentPath)
-		if err != nil {
-			return err
-		}
-		return out.Close()
+	if err := extractDir("", header.Files); err != nil {
+		return err
 	}
+	if len(unpacked) > 0 {
+		data, _ := json.Marshal(unpacked)
+		_ = os.WriteFile(filepath.Join(destDir, UnpackedManifestFile), data, 0644)
+	}
+	return nil
+}
 
-	// Regular archive file
-	offset, err := strconv.ParseInt(entry.Offset, 10, 64)
+func extractUnpacked(src, dst string) error {
+	in, err := os.Open(src)
 	if err != nil {
-		return fmt.Errorf("invalid file offset %q for %s: %w", entry.Offset, currentPath, err)
+		// 外置文件不可读时保留空占位，重新封包时仍将其标记为外置。
+		return os.WriteFile(dst, nil, 0666)
 	}
-
-	out, err := os.Create(currentPath)
+	defer in.Close()
+	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
-
-	absOffset := int64(payloadOffset) + offset
-	if _, err := asarFile.Seek(absOffset, io.SeekStart); err != nil {
-		return fmt.Errorf("seek failed for %s: %w", currentPath, err)
+	if _, err := io.Copy(out, in); err != nil {
+		return fmt.Errorf("copy unpacked file failed for %s: %w", dst, err)
 	}
-
-	if _, err := io.CopyN(out, asarFile, entry.Size); err != nil {
-		return fmt.Errorf("copy failed for %s: %w", currentPath, err)
-	}
-
 	return nil
 }
 
-// Extract extracts all files from an ASAR archive into the specified destination directory
-func Extract(asarPath, destDir string) error {
-	header, payloadOffset, err := ReadHeader(asarPath)
+func extractPacked(archive *os.File, payloadOffset uint32, entry *Entry, dst string) error {
+	if entry.Size == 0 && entry.Offset == "" {
+		return os.WriteFile(dst, nil, 0666)
+	}
+	offset, err := strconv.ParseInt(entry.Offset, 10, 64)
+	if err != nil {
+		return fmt.Errorf("invalid file offset %q for %s: %w", entry.Offset, dst, err)
+	}
+	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
-
-	f, err := os.Open(asarPath)
-	if err != nil {
-		return err
+	defer out.Close()
+	if _, err := archive.Seek(int64(payloadOffset)+offset, io.SeekStart); err != nil {
+		return fmt.Errorf("seek failed for %s: %w", dst, err)
 	}
-	defer f.Close()
-
-	unpackedDir := asarPath + ".unpacked"
-	var unpackedFiles []string
-
-	var extractEntry func(currentPath string, relPath string, entry *Entry) error
-	extractEntry = func(currentPath string, relPath string, entry *Entry) error {
-		if entry.Files != nil {
-			// Directory
-			if err := os.MkdirAll(currentPath, 0755); err != nil {
-				return err
-			}
-			for name, child := range entry.Files {
-				childPath := filepath.Join(currentPath, name)
-				childRel := filepath.Join(relPath, name)
-				if err := extractEntry(childPath, childRel, child); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		if entry.Unpacked {
-			unpackedFiles = append(unpackedFiles, filepath.ToSlash(relPath))
-		}
-
-		return extractFileEntry(currentPath, relPath, unpackedDir, entry, f, payloadOffset)
+	if _, err := io.CopyN(out, archive, entry.Size); err != nil {
+		return fmt.Errorf("copy failed for %s: %w", dst, err)
 	}
-
-	if err := os.MkdirAll(destDir, 0755); err != nil {
-		return err
-	}
-
-	for name, entry := range header.Files {
-		targetPath := filepath.Join(destDir, name)
-		if err := extractEntry(targetPath, name, entry); err != nil {
-			return err
-		}
-	}
-
-	// Persist list of unpacked files for seamless repack decoupling
-	if len(unpackedFiles) > 0 {
-		manifestBytes, _ := json.Marshal(unpackedFiles)
-		_ = os.WriteFile(filepath.Join(destDir, UnpackedManifestFile), manifestBytes, 0644)
-	}
-
 	return nil
 }
 
-type fileInfo struct {
-	relPath    string // Forward-slash normalized path relative to root
-	fullPath   string
-	isUnpacked bool
+func consumeUnpackedManifest(srcDir string) map[string]bool {
+	path := filepath.Join(srcDir, UnpackedManifestFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	_ = os.Remove(path)
+	var paths []string
+	if json.Unmarshal(data, &paths) != nil {
+		return nil
+	}
+	unpacked := make(map[string]bool, len(paths))
+	for _, name := range paths {
+		unpacked[filepath.ToSlash(name)] = true
+	}
+	return unpacked
 }
 
-// Pack packs a source directory into an ASAR file with optional unpacked module decoupling
-func Pack(srcDir, asarPath string) error {
-	// 1. Read and consume unpacked manifest if exists
-	unpackedMap := make(map[string]bool)
-	manifestPath := filepath.Join(srcDir, UnpackedManifestFile)
-	if data, err := os.ReadFile(manifestPath); err == nil {
-		var list []string
-		if err := json.Unmarshal(data, &list); err == nil {
-			for _, item := range list {
-				unpackedMap[filepath.ToSlash(item)] = true
-			}
-		}
-		_ = os.Remove(manifestPath)
-	}
-
-	var files []fileInfo
-
-	err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
+func collectFiles(srcDir string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-
-		rel, err := filepath.Rel(srcDir, p)
+		rel, err := filepath.Rel(srcDir, path)
 		if err != nil {
 			return err
 		}
-
-		normalizedRel := filepath.ToSlash(rel)
-		if normalizedRel == UnpackedManifestFile {
-			return nil
+		if rel != UnpackedManifestFile {
+			files = append(files, filepath.ToSlash(rel))
 		}
-
-		// Decouple native modules matching unpacked manifest or chrome-devtools-mcp
-		isUnpacked := unpackedMap[normalizedRel] || strings.Contains(strings.ToLower(normalizedRel), "chrome-devtools-mcp")
-
-		files = append(files, fileInfo{
-			relPath:    normalizedRel,
-			fullPath:   p,
-			isUnpacked: isUnpacked,
-		})
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("failed to walk source directory: %w", err)
+		return nil, fmt.Errorf("failed to walk source directory: %w", err)
 	}
+	slices.Sort(files)
+	return files, nil
+}
 
-	// Sort files deterministically
-	sort.Slice(files, func(i, j int) bool {
-		return files[i].relPath < files[j].relPath
-	})
-
-	root := &Entry{
-		Files: make(map[string]*Entry),
-	}
-
-	var currentOffset int64 = 0
-
-	for _, fi := range files {
-		data, err := os.ReadFile(fi.fullPath)
-		if err != nil {
-			return fmt.Errorf("failed to read %s: %w", fi.fullPath, err)
+func (dir *Entry) addFile(rel string, file *Entry) {
+	parts := strings.Split(rel, "/")
+	for _, name := range parts[:len(parts)-1] {
+		if dir.Files[name] == nil {
+			dir.Files[name] = &Entry{Files: make(map[string]*Entry)}
 		}
-
-		integrity := CalculateIntegrity(data)
-		parts := strings.Split(fi.relPath, "/")
-		curr := root
-		for i, part := range parts {
-			if i == len(parts)-1 {
-				// Leaf file
-				entry := &Entry{
-					Size:      int64(len(data)),
-					Integrity: integrity,
-				}
-				if fi.isUnpacked {
-					entry.Unpacked = true
-					// Offset is omitted for unpacked entries; bytes are not written to archive
-				} else {
-					entry.Offset = strconv.FormatInt(currentOffset, 10)
-					currentOffset += int64(len(data))
-				}
-				curr.Files[part] = entry
-			} else {
-				// Intermediate directory
-				if curr.Files[part] == nil {
-					curr.Files[part] = &Entry{
-						Files: make(map[string]*Entry),
-					}
-				}
-				curr = curr.Files[part]
-			}
-		}
+		dir = dir.Files[name]
 	}
+	dir.Files[parts[len(parts)-1]] = file
+}
 
-	jsonBytes, err := json.Marshal(root)
+func Pack(srcDir, asarPath string) error {
+	unpacked := consumeUnpackedManifest(srcDir)
+	files, err := collectFiles(srcDir)
 	if err != nil {
-		return fmt.Errorf("failed to marshal asar json header: %w", err)
-	}
-
-	jsonLength := uint32(len(jsonBytes))
-	alignedJsonLength := (jsonLength + 3) & ^uint32(3) // 4-byte align
-	headerPayloadSize := alignedJsonLength + 4
-	headerSize := headerPayloadSize + 4
-
-	padding := make([]byte, alignedJsonLength-jsonLength)
-
-	// Create destination directory if needed
-	if err := os.MkdirAll(filepath.Dir(asarPath), 0755); err != nil {
 		return err
 	}
 
+	root := &Entry{Files: make(map[string]*Entry)}
+	var payloads []string
+	var offset int64
+	for _, rel := range files {
+		path := filepath.Join(srcDir, rel)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("failed to read %s: %w", path, err)
+		}
+		entry := &Entry{
+			Size:      int64(len(data)),
+			Integrity: CalculateIntegrity(data),
+			Unpacked:  unpacked[rel] || strings.Contains(strings.ToLower(rel), "chrome-devtools-mcp"),
+		}
+		if !entry.Unpacked {
+			entry.Offset = strconv.FormatInt(offset, 10)
+			offset += entry.Size
+			payloads = append(payloads, path)
+		}
+		root.addFile(rel, entry)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(asarPath), 0755); err != nil {
+		return err
+	}
 	out, err := os.Create(asarPath)
 	if err != nil {
 		return fmt.Errorf("failed to create target asar file: %w", err)
 	}
 	defer out.Close()
-
-	// Write 16-byte header
-	var prefix [16]byte
-	binary.LittleEndian.PutUint32(prefix[0:4], 4)
-	binary.LittleEndian.PutUint32(prefix[4:8], headerSize)
-	binary.LittleEndian.PutUint32(prefix[8:12], headerPayloadSize)
-	binary.LittleEndian.PutUint32(prefix[12:16], jsonLength)
-
-	if _, err := out.Write(prefix[:]); err != nil {
+	if err := writeHeader(out, root); err != nil {
 		return err
 	}
-	if _, err := out.Write(jsonBytes); err != nil {
-		return err
-	}
-	if len(padding) > 0 {
-		if _, err := out.Write(padding); err != nil {
-			return err
-		}
-	}
-
-	// Write archive file payloads in order (skipping decoupled unpacked files)
-	for _, fi := range files {
-		if fi.isUnpacked {
-			continue
-		}
-		f, err := os.Open(fi.fullPath)
+	for _, path := range payloads {
+		f, err := os.Open(path)
 		if err != nil {
-			return fmt.Errorf("failed to read payload file %s: %w", fi.fullPath, err)
+			return fmt.Errorf("failed to read payload file %s: %w", path, err)
 		}
-		if _, err := io.Copy(out, f); err != nil {
-			f.Close()
-			return fmt.Errorf("failed to write payload for %s: %w", fi.fullPath, err)
-		}
+		_, err = io.Copy(out, f)
 		f.Close()
+		if err != nil {
+			return fmt.Errorf("failed to write payload for %s: %w", path, err)
+		}
 	}
-
 	return nil
 }

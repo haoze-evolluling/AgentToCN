@@ -4,51 +4,43 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 )
 
-func TestAsarUnpackedHandling(t *testing.T) {
-	tempSrc, err := os.MkdirTemp("", "asar_unpacked_src_*")
+func TestPackAndExtract(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	archive := filepath.Join(t.TempDir(), "app.asar")
+	files := fstest.MapFS{
+		"index.js":           {Data: []byte("main")},
+		"dist/empty.txt":     {},
+		"dist/nested/中文.txt": {Data: []byte("测试中文内容")},
+		"node_modules/chrome-devtools-mcp/index.js": {Data: []byte("external")},
+	}
+	if err := os.CopyFS(src, files); err != nil {
+		t.Fatal(err)
+	}
+	if err := Pack(src, archive); err != nil {
+		t.Fatal(err)
+	}
+	header, _, err := ReadHeader(archive)
 	if err != nil {
-		t.Fatalf("Failed to create temp src dir: %v", err)
+		t.Fatal(err)
 	}
-	defer os.RemoveAll(tempSrc)
-
-	// Create a regular file and a file in chrome-devtools-mcp
-	normalFile := filepath.Join(tempSrc, "dist", "main.js")
-	unpackedFile := filepath.Join(tempSrc, "node_modules", "chrome-devtools-mcp", "index.js")
-
-	_ = os.MkdirAll(filepath.Dir(normalFile), 0755)
-	_ = os.MkdirAll(filepath.Dir(unpackedFile), 0755)
-
-	_ = os.WriteFile(normalFile, []byte("console.log('normal');"), 0644)
-	_ = os.WriteFile(unpackedFile, []byte("console.log('unpacked mcp module');"), 0644)
-
-	tempAsar := filepath.Join(os.TempDir(), "test_unpacked.asar")
-	defer os.Remove(tempAsar)
-
-	if err := Pack(tempSrc, tempAsar); err != nil {
-		t.Fatalf("Pack failed: %v", err)
+	main := header.Files["index.js"]
+	module := header.Files["node_modules"].Files["chrome-devtools-mcp"].Files["index.js"]
+	if main.Unpacked || main.Offset == "" || !module.Unpacked || module.Offset != "" {
+		t.Fatalf("unexpected entries: main=%+v, module=%+v", main, module)
 	}
-
-	header, _, err := ReadHeader(tempAsar)
-	if err != nil {
-		t.Fatalf("ReadHeader failed: %v", err)
+	if err := Extract(archive, dst); err != nil {
+		t.Fatal(err)
 	}
-
-	// Verify header metadata
-	distEntry := header.Files["dist"].Files["main.js"]
-	if distEntry.Unpacked {
-		t.Errorf("Expected normal file to not be unpacked")
-	}
-	if distEntry.Offset == "" {
-		t.Errorf("Expected normal file to have an offset")
-	}
-
-	mcpEntry := header.Files["node_modules"].Files["chrome-devtools-mcp"].Files["index.js"]
-	if !mcpEntry.Unpacked {
-		t.Errorf("Expected chrome-devtools-mcp file to be marked as unpacked")
-	}
-	if mcpEntry.Offset != "" {
-		t.Errorf("Expected unpacked file to have empty offset, got %q", mcpEntry.Offset)
+	// 没有配套的 .unpacked 目录时，解包应生成占位文件和外置清单。
+	files["node_modules/chrome-devtools-mcp/index.js"].Data = nil
+	files[UnpackedManifestFile] = &fstest.MapFile{Data: []byte(`["node_modules/chrome-devtools-mcp/index.js"]`)}
+	for path, want := range files {
+		got, err := os.ReadFile(filepath.Join(dst, path))
+		if err != nil || string(got) != string(want.Data) {
+			t.Errorf("%s: got %q, want %q, err=%v", path, got, want.Data, err)
+		}
 	}
 }
