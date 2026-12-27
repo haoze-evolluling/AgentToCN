@@ -660,10 +660,7 @@ func ccHookBelongsToPlugin(hook map[string]any, pluginDir string) bool {
 	return false
 }
 
-func applyClaudeCodePatch(corePath string, patchesFS fs.FS, logFn func(string), opts *PatchOptions) error {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
+func applyClaudeCodePatch(corePath string, patchesFS fs.FS, logFn func(string)) error {
 	if err := os.MkdirAll(claudeConfigDir(), 0755); err != nil {
 		return fmt.Errorf("创建 Claude 配置目录失败: %w", err)
 	}
@@ -715,10 +712,7 @@ func applyClaudeCodePatch(corePath string, patchesFS fs.FS, logFn func(string), 
 	return nil
 }
 
-func restoreClaudeCodePatch(corePath string, logFn func(string), opts *PatchOptions) error {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
+func restoreClaudeCodePatch(corePath string, logFn func(string)) error {
 	restored := false
 	if corePath != "" && isClaudeCodeNpmCLI(corePath) {
 		backup := corePath + ".zh-cn-backup"
@@ -766,34 +760,4 @@ func launchClaudeCode(corePath string) error {
 	}
 	cmd := exec.Command("cmd.exe", "/c", "start", "Claude Code", "cmd.exe", "/k", "claude")
 	return cmd.Start()
-}
-
-func cleanClaudeCodeCache(logFn func(string)) (int, error) {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
-	logFn("[*] 正在扫描并安全清理 Claude Code 临时缓存...")
-	localAppData := os.Getenv("LOCALAPPDATA")
-	roots := []string{
-		filepath.Join(localAppData, "claude-cli-nodejs"),
-		filepath.Join(os.Getenv("TEMP"), "claude-zh-cn"),
-	}
-	subDirs := []string{"Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "blob_storage"}
-	cleaned := 0
-	for _, root := range roots {
-		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			continue
-		}
-		for _, sub := range subDirs {
-			target := filepath.Join(root, sub)
-			if fi, err := os.Stat(target); err == nil && fi.IsDir() {
-				if err := os.RemoveAll(target); err == nil {
-					logFn(fmt.Sprintf("    [+] 已清理临时缓存: %s (%s)", sub, root))
-					cleaned++
-				}
-			}
-		}
-	}
-	logFn(fmt.Sprintf("[OK] 缓存清理完成，共安全清理 %d 处临时目录（用户配置与账号不受影响）。", cleaned))
-	return cleaned, nil
 }

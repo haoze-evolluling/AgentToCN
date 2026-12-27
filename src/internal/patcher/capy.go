@@ -1,15 +1,11 @@
 package patcher
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"agenttocn/internal/asar"
 )
 
 const (
@@ -23,52 +19,6 @@ const (
 	capyZhSearchNew    = "let r=e=>{let t=e.toLowerCase();let z=window.__capyZhHaystack?window.__capyZhHaystack(e):``;return n.every(e=>t.includes(e)||z.includes(e))}"
 )
 
-// isLocalizedCapyAsar 检查 Capy 的 app.asar 是否已包含汉化标记。
-func isLocalizedCapyAsar(filePath string) bool {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-
-	markers := [][]byte{
-		[]byte(capyPreloadMarker),
-		[]byte("capyNativeDictionary"),
-		[]byte(capyMainMarker),
-	}
-	const overlap = 128
-	buffer := make([]byte, 256*1024)
-	var tail []byte
-
-	for {
-		n, readErr := file.Read(buffer)
-		if n > 0 {
-			chunk := make([]byte, 0, len(tail)+n)
-			chunk = append(chunk, tail...)
-			chunk = append(chunk, buffer[:n]...)
-			for _, marker := range markers {
-				if bytes.Contains(chunk, marker) {
-					return true
-				}
-			}
-
-			keep := overlap
-			if len(chunk) < keep {
-				keep = len(chunk)
-			}
-			tail = append(tail[:0], chunk[len(chunk)-keep:]...)
-		}
-
-		if readErr == io.EOF {
-			return false
-		}
-		if readErr != nil {
-			return false
-		}
-	}
-}
-
-// capyRendererDir 返回与 app.asar 同级的 Capy 渲染层目录。
 func capyRendererDir(asarPath string) string {
 	return filepath.Join(filepath.Dir(asarPath), "renderer")
 }
@@ -108,16 +58,20 @@ func hasCapyRendererBackup(asarPath string) bool {
 	return false
 }
 
-func readCapyPatchFile(patchesFS fs.FS, name string) ([]byte, error) {
-	data, err := fs.ReadFile(patchesFS, name)
-	if err == nil {
-		return data, nil
+func removeInjected(filePath, startMarker string) (bool, error) {
+	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+		return false, nil
 	}
-	data, err = fs.ReadFile(patchesFS, "patches/"+name)
+	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("读取 patches/%s 失败: %w", name, err)
+		return false, err
 	}
-	return data, nil
+	original, _, found := strings.Cut(string(data), startMarker)
+	if !found {
+		return false, nil
+	}
+	cleaned := strings.TrimRight(original, " \t\r\n") + "\n"
+	return true, os.WriteFile(filePath, []byte(cleaned), 0644)
 }
 
 // applyCapySurgicalPatches 清理旧版 preload 引擎并注入主进程原生补丁。
@@ -150,22 +104,22 @@ func applyCapySurgicalPatches(extractDir string, mainPatchData []byte, logFn fun
 	return patchedCount, nil
 }
 
-// applyCapyRendererPatch 将 capy-zh 运行时脚本注入 Capy 渲染层，并启用中文设置搜索。
-func applyCapyRendererPatch(asarPath string, patchesFS fs.FS, logFn func(string)) (int, error) {
-	rendererDir := capyRendererDir(asarPath)
+func checkCapyRenderer(rendererDir string) error {
 	if fi, err := os.Stat(rendererDir); err != nil || !fi.IsDir() {
-		return 0, fmt.Errorf("未找到 Capy 渲染层目录：%s", rendererDir)
+		return fmt.Errorf("未找到 Capy 渲染层目录：%s", rendererDir)
 	}
 	shellPath := filepath.Join(rendererDir, "_shell.html")
-	if fi, err := os.Stat(shellPath); err != nil || fi.IsDir() {
-		return 0, fmt.Errorf("未找到 Capy 渲染层入口：%s", shellPath)
+	if !fileExists(shellPath) {
+		return fmt.Errorf("未找到 Capy 渲染层入口：%s", shellPath)
 	}
+	return nil
+}
 
-	scriptData, err := readCapyPatchFile(patchesFS, "capy/"+capyZhScriptFile)
-	if err != nil {
+func applyCapyRendererPatch(rendererDir string, scriptData []byte, logFn func(string)) (int, error) {
+	if err := checkCapyRenderer(rendererDir); err != nil {
 		return 0, err
 	}
-
+	shellPath := filepath.Join(rendererDir, "_shell.html")
 	patchedCount := 0
 	zhDir := filepath.Join(rendererDir, capyZhScriptDir)
 	if err := os.MkdirAll(zhDir, 0755); err != nil {
@@ -323,98 +277,37 @@ func restoreCapyRendererPatch(asarPath string, logFn func(string)) error {
 	return nil
 }
 
-// applyCapyPatch 为 Capy 桌面版安装简体中文汉化补丁。
-func applyCapyPatch(asarPath string, patchesFS fs.FS, logFn func(string), opts *PatchOptions) error {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
-
-	if fi, err := os.Stat(asarPath); err != nil || fi.IsDir() {
-		return fmt.Errorf("未找到 app.asar 文件：%s", asarPath)
-	}
-
-	if err := ensureProcessClosedFor(TargetCapy, logFn, opts); err != nil {
-		return err
-	}
-
-	// 预校验渲染层与补丁文件，避免 app.asar 写入后才发现渲染层缺失。
+func applyCapyPatch(asarPath string, patchesFS fs.FS, logFn func(string)) error {
+	// 先确认渲染层和两个脚本都可用，再写入 app.asar。
 	rendererDir := capyRendererDir(asarPath)
-	if fi, err := os.Stat(rendererDir); err != nil || !fi.IsDir() {
-		return fmt.Errorf("未找到 Capy 渲染层目录：%s", rendererDir)
-	}
-	if fi, err := os.Stat(filepath.Join(rendererDir, "_shell.html")); err != nil || fi.IsDir() {
-		return fmt.Errorf("未找到 Capy 渲染层入口：%s", filepath.Join(rendererDir, "_shell.html"))
-	}
-	if _, err := readCapyPatchFile(patchesFS, "capy/"+capyZhScriptFile); err != nil {
+	if err := checkCapyRenderer(rendererDir); err != nil {
 		return err
 	}
-	mainPatchData, err := readCapyPatchFile(patchesFS, "capy/main_patch.js")
+	scriptData, err := readPatchFile(patchesFS, "capy/"+capyZhScriptFile)
+	if err != nil {
+		return err
+	}
+	mainPatchData, err := readPatchFile(patchesFS, "capy/main_patch.js")
 	if err != nil {
 		return err
 	}
 
-	// 1. 备份原始 app.asar
-	backupPath := GetBackupPath(asarPath)
-	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
-		if isLocalizedCapyAsar(asarPath) {
-			logFn("[!] 警告：当前 app.asar 已包含汉化标记，跳过备份以避免污染英文原版。")
-		} else {
-			logFn("[*] 正在备份原始 app.asar...")
-			if err := copyFile(asarPath, backupPath); err != nil {
-				return fmt.Errorf("备份 app.asar 失败: %w", err)
-			}
-			logFn(fmt.Sprintf("[OK] 原始官方备份已创建：%s", backupPath))
+	patchedCount, err := patchAsar(TargetCapy, asarPath, logFn, func(dir string) (int, error) {
+		logFn("[*] 正在执行 Capy 精准注入与汉化修补...")
+		count, err := applyCapySurgicalPatches(dir, mainPatchData, logFn)
+		if err != nil {
+			return 0, fmt.Errorf("应用 Capy 汉化补丁失败: %w", err)
 		}
-	} else {
-		logFn("[OK] 已检测到原始备份文件，跳过备份。")
-	}
-
-	// 2. 解包 app.asar
-	tempExtractDir, err := os.MkdirTemp("", "capy_cn_ext_*")
+		logFn(fmt.Sprintf("[OK] 针对性修补已完成，共更新 %d 个核心模块。", count))
+		logFn("[*] 正在重新封装 app.asar...")
+		return count, nil
+	})
 	if err != nil {
-		return fmt.Errorf("创建临时解包目录失败: %w", err)
-	}
-	defer os.RemoveAll(tempExtractDir)
-
-	logFn("[*] 正在解析并解包 app.asar...")
-	if err := asar.Extract(asarPath, tempExtractDir); err != nil {
-		return fmt.Errorf("解包 app.asar 失败: %w", err)
-	}
-	logFn("[OK] app.asar 解包完成。")
-
-	// 3. 注入主进程补丁并清理旧版 preload 引擎
-	logFn("[*] 正在执行 Capy 精准注入与汉化修补...")
-	patchedCount, err := applyCapySurgicalPatches(tempExtractDir, mainPatchData, logFn)
-	if err != nil {
-		return fmt.Errorf("应用 Capy 汉化补丁失败: %w", err)
-	}
-	logFn(fmt.Sprintf("[OK] 针对性修补已完成，共更新 %d 个核心模块。", patchedCount))
-
-	// 4. 重新封装 app.asar
-	logFn("[*] 正在重新封装 app.asar...")
-	tempAsarFile, err := os.CreateTemp("", "capy_cn_*.asar")
-	if err != nil {
-		return fmt.Errorf("创建临时 asar 失败: %w", err)
-	}
-	tempAsarPath := tempAsarFile.Name()
-	_ = tempAsarFile.Close()
-	defer os.Remove(tempAsarPath)
-
-	if err := asar.Pack(tempExtractDir, tempAsarPath); err != nil {
-		return fmt.Errorf("重新封装 app.asar 失败: %w", err)
-	}
-	logFn("[OK] app.asar 封装完成。")
-
-	// 5. 覆盖写入目标文件
-	logFn("[*] 正在部署汉化版文件...")
-	if err := copyFile(tempAsarPath, asarPath); err != nil {
-		return fmt.Errorf("覆盖写入 app.asar 失败: %w", err)
+		return err
 	}
 	logFn("[OK] app.asar 写入成功。")
-
-	// 6. 注入渲染层 capy-zh 脚本与中文搜索
 	logFn("[*] 正在部署 capy-zh 渲染层汉化引擎...")
-	rendererCount, err := applyCapyRendererPatch(asarPath, patchesFS, logFn)
+	rendererCount, err := applyCapyRendererPatch(rendererDir, scriptData, logFn)
 	if err != nil {
 		return fmt.Errorf("应用 Capy 渲染层汉化失败: %w", err)
 	}

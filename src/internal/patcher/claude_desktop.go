@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -256,64 +255,6 @@ func hasClaudeDesktopBackup(asarPath string) bool {
 	}
 	return false
 }
-
-func closeClaudeDesktopProcesses() error {
-	return enumProcesses(func(pid uint32, name string) bool {
-		lower := strings.ToLower(name)
-		if lower == "claude.exe" || lower == "cowork-svc.exe" {
-			hProcess, _, _ := procOpenProcess.Call(uintptr(PROCESS_TERMINATE), 0, uintptr(pid))
-			if hProcess != 0 {
-				procTerminateProcess.Call(hProcess, 1)
-				procCloseHandle.Call(hProcess)
-			}
-		}
-		return true
-	})
-}
-
-func launchClaudeDesktop(asarPath string) error {
-	exePath := claudeDesktopExePath(asarPath)
-	if fi, err := os.Stat(exePath); err != nil || fi.IsDir() {
-		return fmt.Errorf("未找到 Claude Desktop 可执行文件：%s", exePath)
-	}
-	cmd := exec.Command(exePath)
-	cmd.Dir = filepath.Dir(exePath)
-	return cmd.Start()
-}
-
-func cleanClaudeDesktopCache(logFn func(string)) (int, error) {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
-	logFn("[*] 正在扫描并安全清理 Claude Desktop 临时缓存...")
-	appData := os.Getenv("APPDATA")
-	localAppData := os.Getenv("LOCALAPPDATA")
-	roots := []string{
-		filepath.Join(appData, "Claude"),
-		filepath.Join(appData, "Claude-3p"),
-		filepath.Join(localAppData, "AnthropicClaude"),
-	}
-	subDirs := []string{"Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "ShaderCache", "blob_storage"}
-	cleaned := 0
-	for _, root := range roots {
-		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-			continue
-		}
-		for _, sub := range subDirs {
-			target := filepath.Join(root, sub)
-			if fi, err := os.Stat(target); err == nil && fi.IsDir() {
-				if err := os.RemoveAll(target); err == nil {
-					logFn(fmt.Sprintf("    [+] 已清理临时缓存: %s (%s)", sub, root))
-					cleaned++
-				}
-			}
-		}
-	}
-	logFn(fmt.Sprintf("[OK] 缓存清理完成，共安全清理 %d 处临时目录（用户配置与账号不受影响）。", cleaned))
-	return cleaned, nil
-}
-
-// ---- 备份集 ----
 
 type cdBackupSet struct {
 	resourcesDir string
@@ -642,12 +583,6 @@ func cdValidatePatchResources(patchesFS fs.FS) error {
 }
 
 func applyClaudeDesktopPatch(asarPath string, patchesFS fs.FS, logFn func(string), opts *PatchOptions) error {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
-	if fi, err := os.Stat(asarPath); err != nil || fi.IsDir() {
-		return fmt.Errorf("未找到 app.asar 文件：%s", asarPath)
-	}
 	resourcesDir := filepath.Dir(asarPath)
 	mode := claudeDesktopFrontendMode(resourcesDir)
 	if mode == "" {
@@ -728,9 +663,6 @@ func applyClaudeDesktopPatch(asarPath string, patchesFS fs.FS, logFn func(string
 }
 
 func restoreClaudeDesktopPatch(asarPath string, logFn func(string), opts *PatchOptions) error {
-	if logFn == nil {
-		logFn = func(string) {}
-	}
 	resourcesDir := filepath.Dir(asarPath)
 	if err := ensureProcessClosedFor(TargetClaudeDesktop, logFn, opts); err != nil {
 		return err

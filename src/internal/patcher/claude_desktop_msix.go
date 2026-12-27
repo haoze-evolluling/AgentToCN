@@ -21,11 +21,6 @@ func cdIsAdmin() bool {
 	return ret != 0
 }
 
-// cdHiddenCmd 以隐藏窗口方式启动控制台程序，避免 GUI 进程弹出控制台窗口。
-func cdHiddenCmd(name string, args ...string) *exec.Cmd {
-	return hiddenCmd(name, args...)
-}
-
 var cdMsixVersionRe = regexp.MustCompile(`^(?:AnthropicPBC\.)?Claude_(\d+(?:\.\d+)+)_`)
 
 // cdMsixPackageNames 从当前用户 AppX 仓库读取 Claude 包名，避免直接枚举受保护的 WindowsApps 目录。
@@ -45,7 +40,7 @@ func cdMsixPackageNames() []string {
 		names = append(names, name)
 	}
 	const regPath = `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages`
-	if out, err := cdHiddenCmd("reg.exe", "query", regPath).Output(); err == nil {
+	if out, err := hiddenCmd("reg.exe", "query", regPath).Output(); err == nil {
 		for _, line := range strings.Split(string(out), "\n") {
 			line = strings.TrimSpace(line)
 			if !strings.HasPrefix(strings.ToUpper(line), "HKEY_") {
@@ -58,7 +53,7 @@ func cdMsixPackageNames() []string {
 	}
 	if len(names) == 0 {
 		const ps = `Get-AppxPackage | Where-Object { $_.Name -like '*Claude*' -or $_.Publisher -like '*Anthropic*' } | ForEach-Object { $_.PackageFullName }`
-		if out, err := cdHiddenCmd("powershell.exe", "-NoProfile", "-Command", ps).Output(); err == nil {
+		if out, err := hiddenCmd("powershell.exe", "-NoProfile", "-Command", ps).Output(); err == nil {
 			for _, line := range strings.Split(string(out), "\n") {
 				add(line)
 			}
@@ -137,7 +132,7 @@ func cdFileWritable(path string) bool {
 }
 
 func cdCurrentUserSID() string {
-	out, err := cdHiddenCmd("whoami.exe", "/user", "/fo", "csv", "/nh").Output()
+	out, err := hiddenCmd("whoami.exe", "/user", "/fo", "csv", "/nh").Output()
 	if err != nil {
 		return ""
 	}
@@ -265,11 +260,11 @@ foreach ($p in $paths) {
 
 	var cmd *exec.Cmd
 	if cdIsAdmin() {
-		cmd = cdHiddenCmd("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
+		cmd = hiddenCmd("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
 	} else {
 		argLine := fmt.Sprintf(`-NoProfile -ExecutionPolicy Bypass -File "%s"`, scriptPath)
 		launcher := fmt.Sprintf("try { $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList '%s' } catch { Write-Output $_.Exception.Message; exit 1 }; if ($null -eq $p) { exit 1 }; exit $p.ExitCode", strings.ReplaceAll(argLine, "'", "''"))
-		cmd = cdHiddenCmd("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", launcher)
+		cmd = hiddenCmd("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", launcher)
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {

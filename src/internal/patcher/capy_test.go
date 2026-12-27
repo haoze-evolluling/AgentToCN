@@ -238,29 +238,3 @@ func TestRemoveInjectedLegacyCapyPreload(t *testing.T) {
 		t.Errorf("Original preload content was lost")
 	}
 }
-
-func TestFindCapyAppAsarDefaultPath(t *testing.T) {
-	path := FindCapyAppAsar()
-	if path == "" {
-		t.Fatal("Expected a default Capy app.asar path")
-	}
-	if !strings.Contains(strings.ToLower(path), "capy") || !strings.HasSuffix(strings.ToLower(path), "resources\\app.asar") && !strings.HasSuffix(strings.ToLower(path), "resources/app.asar") {
-		t.Errorf("Unexpected Capy app.asar path: %s", path)
-	}
-}
-
-func TestNormalizeTarget(t *testing.T) {
-	cases := map[string]string{
-		"":             TargetAntigravity,
-		"antigravity":  TargetAntigravity,
-		"Capy":         TargetCapy,
-		" capy ":       TargetCapy,
-		"capy-desktop": TargetCapy,
-		"unknown":      TargetAntigravity,
-	}
-	for input, want := range cases {
-		if got := NormalizeTarget(input); got != want {
-			t.Errorf("NormalizeTarget(%q) = %q, want %q", input, got, want)
-		}
-	}
-}

@@ -7,30 +7,6 @@ import (
 	"testing"
 )
 
-func TestNormalizeClaudeTargets(t *testing.T) {
-	cases := map[string]string{
-		"claude-desktop":       TargetClaudeDesktop,
-		"Claude Desktop":       TargetClaudeDesktop,
-		"claude":               TargetClaudeDesktop,
-		"claude-code":          TargetClaudeCode,
-		"Claude Code":          TargetClaudeCode,
-		"claude-code-cli":      TargetClaudeCode,
-		"claude-code-zh-cn":    TargetClaudeCode,
-		"claude-desktop-zh-cn": TargetClaudeDesktop,
-	}
-	for input, want := range cases {
-		if got := NormalizeTarget(input); got != want {
-			t.Errorf("NormalizeTarget(%q) = %q, want %q", input, got, want)
-		}
-	}
-	if got := TargetDisplayName(TargetClaudeDesktop); got != "Claude Desktop" {
-		t.Errorf("display name = %q", got)
-	}
-	if got := TargetDisplayName(TargetClaudeCode); got != "Claude Code" {
-		t.Errorf("display name = %q", got)
-	}
-}
-
 func TestClaudeCodePatchCLIFile(t *testing.T) {
 	patchesDir, err := filepath.Abs("../../patches")
 	if err != nil {

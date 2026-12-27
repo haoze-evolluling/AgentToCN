@@ -1,16 +1,99 @@
 package patcher
 
 import (
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
 
-// 本文件存放对解包后 Electron dist 文件的外科手术式汉化补丁：
-// 原生菜单映射、原生右键上下文菜单映射以及按版本特征精准替换的注入逻辑。
+const antigravityMarker = "// Antigravity 2.0 Chinese Localization Engine"
 
-// replaceInFile replaces targeted content in a file cleanly and idempotently
+func applyAntigravityPatch(asarPath string, patchesFS fs.FS, logFn func(string)) error {
+	_, err := patchAsar(TargetAntigravity, asarPath, logFn, func(dir string) (int, error) {
+		preload, err := readPatchFile(patchesFS, "preload.js")
+		if err != nil {
+			return 0, err
+		}
+		merged := getMergedPreloadData(patchesFS, preload, logFn)
+		logFn("[*] 正在执行外科手术式精准注入与汉化修补...")
+		count, err := applySurgicalPatches(dir, merged, logFn)
+		if err != nil {
+			return 0, fmt.Errorf("应用汉化补丁失败: %w", err)
+		}
+		logFn(fmt.Sprintf("[OK] 针对性修补已完成，共更新 %d 个核心原生与预加载模块。", count))
+		logFn("[*] 正在重新封装 app.asar (对齐 4.53 MB 官方标准)...")
+		return count, nil
+	})
+	if err != nil {
+		return err
+	}
+	logFn("[OK] 汉化补丁写入成功！")
+	return nil
+}
+
+func loadLocalesDict(patchesFS fs.FS, logFn func(string)) ([]byte, int, int, error) {
+	for _, dir := range []string{"locales/zh-CN", "patches/locales/zh-CN"} {
+		entries, err := fs.ReadDir(patchesFS, dir)
+		if err != nil {
+			continue
+		}
+		mergedMap := make(map[string]string)
+		fileCount := 0
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".json") {
+				continue
+			}
+			filePath := path.Join(dir, entry.Name())
+			fileData, readErr := fs.ReadFile(patchesFS, filePath)
+			if readErr != nil {
+				logFn(fmt.Sprintf("    [!] 读取词典模块 %s 失败: %v", entry.Name(), readErr))
+				continue
+			}
+			var fileMap map[string]string
+			if unmarshalErr := json.Unmarshal(fileData, &fileMap); unmarshalErr != nil {
+				logFn(fmt.Sprintf("    [!] 词典模块 %s JSON 格式有误: %v", entry.Name(), unmarshalErr))
+				continue
+			}
+			for k, v := range fileMap {
+				mergedMap[k] = v
+			}
+			fileCount++
+		}
+		if fileCount > 0 {
+			dictJSON, marshalErr := json.Marshal(mergedMap)
+			if marshalErr != nil {
+				return nil, 0, 0, marshalErr
+			}
+			return dictJSON, len(mergedMap), fileCount, nil
+		}
+	}
+
+	return nil, 0, 0, fmt.Errorf("未找到 patches/locales/zh-CN/ 模块化词典目录")
+}
+
+func getMergedPreloadData(patchesFS fs.FS, preloadData []byte, logFn func(string)) []byte {
+	dictData, totalKeys, fileCount, err := loadLocalesDict(patchesFS, logFn)
+	if err != nil {
+		logFn(fmt.Sprintf("    [!] 词典装配跳过: %v，将保持 preload.js 原样", err))
+		return preloadData
+	}
+
+	placeholder := "/*__I18N_DICT_PLACEHOLDER__*/{}"
+	merged := strings.Replace(string(preloadData), placeholder, string(dictData), 1)
+	if merged == string(preloadData) {
+		logFn("    [!] preload.js 中未找到 /*__I18N_DICT_PLACEHOLDER__*/{} 占位符")
+	} else if fileCount > 1 {
+		logFn(fmt.Sprintf("    [+] 已成功从 zh-CN/ 模块化词典 (%d 个模块文件，%d 条词条) 动态装配至 preload.js", fileCount, totalKeys))
+	} else {
+		logFn(fmt.Sprintf("    [+] 已成功将 zh-CN 词典 (%d 条词条) 动态装配至 preload.js", totalKeys))
+	}
+	return []byte(merged)
+}
+
 func replaceInFile(filePath, target, replacement string) (bool, error) {
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		return false, nil
@@ -29,43 +112,6 @@ func replaceInFile(filePath, target, replacement string) (bool, error) {
 
 	newContent := strings.Replace(content, target, replacement, -1)
 	return true, os.WriteFile(filePath, []byte(newContent), 0644)
-}
-
-// removeInjected removes an injected script segment starting at startMarker to the end of file.
-func removeInjected(filePath, startMarker string) (bool, error) {
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		return false, nil
-	}
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return false, err
-	}
-	existing := string(data)
-	markerIndex := strings.Index(existing, startMarker)
-	if markerIndex == -1 {
-		return false, nil
-	}
-	cleaned := strings.TrimRight(existing[:markerIndex], " \t\r\n") + "\n"
-	return true, os.WriteFile(filePath, []byte(cleaned), 0644)
-}
-
-// injectOrUpdate appends or replaces an injected script segment delimited by startMarker
-func injectOrUpdate(filePath, content, startMarker string) error {
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		return fmt.Errorf("目标文件不存在: %s", filePath)
-	}
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return err
-	}
-	existing := string(data)
-	markerIndex := strings.Index(existing, startMarker)
-	if markerIndex != -1 {
-		existing = strings.TrimRight(existing[:markerIndex], " \t\r\n") + "\n\n" + content
-	} else {
-		existing = strings.TrimRight(existing, " \t\r\n") + "\n\n" + content
-	}
-	return os.WriteFile(filePath, []byte(existing), 0644)
 }
 
 const menuInjectCode = `
@@ -261,7 +307,7 @@ func applySurgicalPatches(extractDir string, mergedPreloadData []byte, logFn fun
 	// 1. Injected DOM Localization in dist/preload.js
 	preloadPath := filepath.Join(extractDir, "dist", "preload.js")
 	if _, err := os.Stat(preloadPath); err == nil {
-		marker := "// Antigravity 2.0 Chinese Localization Engine"
+		marker := antigravityMarker
 		preloadStr := string(mergedPreloadData)
 		enginePayload := preloadStr
 		if !strings.Contains(preloadStr, marker) {
