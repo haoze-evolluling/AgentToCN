@@ -108,7 +108,7 @@ func (a *app) start() {
 		TitleBarHeight:  titlebarHeight,
 		Transparent:     true,
 		Vibrancy:        mygo.VibrancyMica,
-		BackgroundColor: "#0f131a",
+		BackgroundColor: "#10111c",
 		Content:         ui.View(a.view),
 	})
 	a.win = win
@@ -320,54 +320,6 @@ func (a *app) setTarget(target string, showFeedback bool) {
 }
 
 // ---- 界面状态派生 ----
-
-func (a *app) localizationLabel() string {
-	st := a.status.Get()
-	if !st.AsarExists {
-		return "待检测"
-	}
-	if st.IsLocalized {
-		return "已汉化"
-	}
-	return "英文原版"
-}
-
-func (a *app) localizationStatus() string {
-	st := a.status.Get()
-	if !st.AsarExists {
-		return "warn"
-	}
-	if st.IsLocalized {
-		return "ok"
-	}
-	return "default"
-}
-
-func (a *app) localizationDesc() string {
-	st := a.status.Get()
-	display := a.targetDisplay()
-	if !st.AsarExists {
-		return "尚未检测到 " + a.coreFileName() + "，请先选择 " + display + " 安装目录中的核心文件。"
-	}
-	if st.IsLocalized {
-		return "当前为简体中文界面，可更新补丁或随时还原官方英文原版。"
-	}
-	return "当前为官方英文界面，安装汉化后即可切换为简体中文。"
-}
-
-func (a *app) actionHint() string {
-	st := a.status.Get()
-	if !st.AsarExists {
-		return "请先选择有效的 " + a.coreFileName() + " 文件，再开始安装汉化。"
-	}
-	if st.IsRunning {
-		return "客户端正在运行，安装或还原时会先请求关闭 " + a.targetDisplay() + "。"
-	}
-	if st.IsLocalized {
-		return "当前已安装简体中文补丁，可更新汉化或还原官方英文原版。"
-	}
-	return "核心文件已就绪，安装汉化后即可体验简体中文界面。"
-}
 
 func (a *app) restoreTitle() string {
 	st := a.status.Get()

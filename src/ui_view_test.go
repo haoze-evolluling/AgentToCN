@@ -20,6 +20,8 @@ func newTestApp() *app {
 
 func TestBrandIcons(t *testing.T) {
 	for name, icon := range map[string]*ui.SVG{
+		"bloom":          icBloom,
+		"check":          icCheck,
 		"antigravity":    icAntigravity,
 		"capy":           icCapy,
 		"claude-desktop": icClaudeDesktop,
@@ -48,16 +50,13 @@ func TestDashboardView(t *testing.T) {
 
 	for _, want := range []string{
 		"AgentToCN", "汉化工具", "0.2.0", "汉化", "设置",
-		"本地汉化管理", "汉化工作台", "已汉化",
+		"汉化工作台", "已汉化",
 		"目标应用", "Antigravity", "Capy", "Claude Desktop", "Claude Code",
-		"当前为简体中文界面，可更新补丁或随时还原官方英文原版。",
-		"汉化状态", "简体中文补丁已安装",
-		"核心文件", "已就绪", "app.asar 已就绪，原版备份可用",
-		"运行状态", "可操作", "客户端未运行，可安全修改",
-		"目标路径", "原版备份可用", "app.asar",
+		"已安装简体中文补丁，可更新汉化或启动应用。",
+		"核心文件已就绪", "原版备份", "可用", "运行状态", "未运行",
+		"目标路径", "app.asar",
 		`C:\Program Files\Antigravity\resources`,
 		"浏览", "清理缓存", "刷新检测",
-		"当前已安装简体中文补丁，可更新汉化或还原官方英文原版。",
 		"更新汉化", "还原英文原版", "启动 Antigravity",
 		"运行日志", "6 条", "开始安装汉化...", "[OK] 汉化完成",
 	} {
@@ -92,12 +91,10 @@ func TestDashboardStates(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 
 	for _, want := range []string{
-		"待检测", "英文原版", "未找到", "可操作",
-		"尚未检测到 app.asar，请先选择 Antigravity 安装目录中的核心文件。",
-		"等待检测核心文件", "未找到 app.asar，请重新选择", "客户端未运行，可安全修改",
-		"尚未选择 app.asar", "请浏览并选择 Antigravity 的核心文件", "原版备份未生成",
-		"请先选择有效的 app.asar 文件，再开始安装汉化。",
-		"安装汉化", "操作日志将在这里显示",
+		"待检测", "未找到核心文件", "原版备份", "尚未生成", "未运行",
+		"请选择 Antigravity 安装目录中的 app.asar 文件。", "选择核心文件",
+		"尚未选择 app.asar", "请浏览并选择 Antigravity 的核心文件",
+		"操作日志将在这里显示",
 		"安装、还原或清理缓存后，可以查看完整执行步骤。",
 	} {
 		if !tt.HasText(want) {
@@ -111,12 +108,9 @@ func TestDashboardStates(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	for _, want := range []string{
-		"英文原版", "运行中", "已就绪",
-		"当前为官方英文界面，安装汉化后即可切换为简体中文。",
+		"英文原版", "运行中", "核心文件已就绪", "尚未生成",
 		"Antigravity 正在运行，安装或还原前会请求关闭客户端。",
-		"客户端运行中，修改前需关闭",
-		"客户端正在运行，安装或还原时会先请求关闭 Antigravity。",
-		"Antigravity 已运行", "app.asar 已就绪，尚未生成备份",
+		"Antigravity 已运行", "安装汉化",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("english/running dashboard missing text %q", want)
@@ -168,18 +162,16 @@ func TestSettingsAndThemeSwitch(t *testing.T) {
 		t.Fatalf("page = %q, want settings", a.page.Peek())
 	}
 	for _, want := range []string{
-		"外观", "选择适合当前环境与使用习惯的界面主题。",
-		"帮助与关于", "了解备份与还原机制，或访问项目开源仓库。",
-		"外观主题", "选择 Material Design 3 的色彩与深浅模式", "当前：跟随系统",
-		"跟随系统", "自动同步并匹配操作系统深浅色设置",
-		"浅色模式", "明亮通透的 Material 3 浅色工作界面",
-		"深色模式", "沉浸舒适的夜间模式，与系统云母材质深度融合",
-		"数据安全与项目信息", "汉化过程可逆，并会自动保留官方原版文件", "MIT 协议",
+		"外观主题", "当前：跟随系统",
+		"跟随系统", "随 Windows 自动切换",
+		"浅色模式", "始终使用浅色背景",
+		"深色模式", "始终使用深色背景",
+		"帮助与关于", "MIT 协议",
 		"安全自动备份", "app.asar.backup", "无损原版还原",
 		"汉化词库致谢", "感谢", "Antigravity-Chinese-Localization", "提供词库，Capy 引擎与词库基于", "NJjojoj/capy-zh", "（MIT 协议）。", "访问上游词库", "访问 capy-zh",
 		"Claude 汉化致谢", "javaht/claude-desktop-zh-cn", "taekchef/claude-code-zh-cn", "访问 claude-desktop-zh-cn", "访问 claude-code-zh-cn",
 		"haoze-evolluling / AgentToCN",
-		"基于 Material Design 3 构建的 Antigravity、Capy 与 Claude 简体中文汉化工具。",
+		"采用 Material 3 Expressive 设计的简体中文汉化工具。",
 		githubRepoURL, "打开仓库",
 	} {
 		if !tt.HasText(want) {
@@ -461,6 +453,7 @@ func TestScreenshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	save := func(name string, tt *ui.Tester) {
+		defer tt.Close()
 		tt.Advance(500 * time.Millisecond)
 		img := tt.Image()
 		f, err := os.Create(filepath.Join(outDir, name))
@@ -541,4 +534,10 @@ func TestScreenshots(t *testing.T) {
 	h.themeMode.Set("light")
 	tt8 := ui.NewTester(h.view, 1000, 680)
 	save("dashboard-light.png", tt8)
+
+	// 安装前与执行中，覆盖主按钮切换及加载态。
+	h.status.Set(AppStatus{AsarExists: true})
+	save("dashboard-light-ready.png", ui.NewTester(h.view, 1000, 680))
+	h.isLoading.Set(true)
+	save("dashboard-light-busy.png", ui.NewTester(h.view, 1000, 680))
 }

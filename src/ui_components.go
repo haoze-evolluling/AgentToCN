@@ -99,7 +99,7 @@ func mdBadge(label any, status any, showDot bool, extra ...s.Attr) ui.Element {
 	attrs := []s.Attr{
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6),
 		s.Padding(3, 10), s.Radius(999),
-		s.FontSize(11), s.FontWeight(s.Medium), s.LetterSpacing(0.5), s.LineHeight(1.3),
+		s.FontSize(12), s.FontWeight(s.Semibold), s.LetterSpacing(0.3), s.LineHeight(1.3),
 		s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			bg, fg := badgeColors(statusFn())
@@ -125,7 +125,7 @@ func mdBadge(label any, status any, showDot bool, extra ...s.Attr) ui.Element {
 func statusIconBox(icon *ui.SVG, status any) ui.Element {
 	statusFn := strFn(status)
 	return ui.Box().Style(
-		s.Width(32), s.Height(32), s.Radius(12),
+		s.Width(36), s.Height(36), s.Radius(18, 18, 8, 18),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			bg, fg := statusBoxColors(statusFn())
@@ -136,88 +136,53 @@ func statusIconBox(icon *ui.SVG, status any) ui.Element {
 	})
 }
 
-// mdCard 创建 M3 卡片容器。
-func mdCard(variant string, children func()) ui.Element {
-	base := s.Of(
-		s.Width(s.Fill), s.Padding(16, 18), s.Radius(16),
-		s.Direction(s.Vertical),
-		ui.Animate(cardTransition),
-	)
-	var st s.Attr
-	switch variant {
-	case "elevated":
-		st = s.Of(base, s.Background(cSurfaceContainerLow), elevation1)
-	case "filled":
-		st = s.Of(base, s.Background(cSurfaceContainerHighest))
-	default:
-		st = s.Of(base, s.Background(cSurface), s.BorderWidth(1), s.BorderColor(cOutlineVariant))
-	}
-	return ui.Column().Style(st).Children(children)
-}
-
-// mdButton 创建 M3 按钮，支持 filled / tonal / outlined / text / tertiary。
+// mdButton 创建 M3 按钮，支持 filled / tonal / outlined / text。
 func mdButton(variant string, label any, icon *ui.SVG, iconSize float32, onClick func(), disabled, loading, tooltip any, extra ...s.Attr) ui.Element {
 	disabledFn := boolFn(disabled)
 	loadingFn := boolFn(loading)
 
-	var bg, fg, hoverBg, pressedBg, loadingColor s.Color
-	var variantAttrs []s.Attr
+	var bg, fg, hoverBg, pressedBg s.Color
+	var variantAttrs s.Attr
 	switch variant {
 	case "tonal":
-		bg, fg, hoverBg, pressedBg, loadingColor = cSecondaryContainer, cOnSecondaryContainer, cTonalHover, cTonalPressed, cOnSecondaryContainer
-		variantAttrs = []s.Attr{
-			s.Hover(s.Background(hoverBg), elevation1),
-			s.Pressed(s.Background(pressedBg)),
-			s.Disabled(s.Background(cDisabledContainer), s.TextColor(cDisabledContent)),
-		}
-	case "tertiary":
-		bg, fg, hoverBg, pressedBg, loadingColor = cTertiaryContainer, cOnTertiaryContainer, cTertHover, cTertPressed, cOnTertiaryContainer
-		variantAttrs = []s.Attr{
-			s.Hover(s.Background(hoverBg), elevation1),
-			s.Pressed(s.Background(pressedBg)),
-			s.Disabled(s.Background(cDisabledContainer), s.TextColor(cDisabledContent)),
-		}
-	case "outlined":
-		bg, fg, hoverBg, pressedBg, loadingColor = s.Transparent, cPrimary, cPrimaryTint, cPrimaryTintPressed, cPrimary
-		variantAttrs = []s.Attr{
-			s.BorderWidth(1), s.BorderColor(cOutline),
-			s.Hover(s.Background(hoverBg)),
-			s.Pressed(s.Background(pressedBg)),
-			s.Disabled(s.Background(s.Transparent), s.BorderColor(cDisabledContainer), s.TextColor(cDisabledContent)),
-		}
-	case "text":
-		bg, fg, hoverBg, pressedBg, loadingColor = s.Transparent, cPrimary, cPrimaryTint, cPrimaryTintPressed, cPrimary
-		variantAttrs = []s.Attr{
-			s.Hover(s.Background(hoverBg)),
-			s.Pressed(s.Background(pressedBg)),
-			s.Disabled(s.Background(s.Transparent), s.TextColor(cDisabledContent)),
-		}
+		bg, fg, hoverBg, pressedBg = cSecondaryContainer, cOnSecondaryContainer, cTonalHover, cTonalPressed
+	case "outlined", "text":
+		bg, fg, hoverBg, pressedBg = s.Transparent, cPrimary, cPrimaryTint, cPrimaryTintPressed
 	default:
-		bg, fg, hoverBg, pressedBg, loadingColor = cPrimary, cOnPrimary, cFilledHover, cFilledPressed, cOnPrimary
-		variantAttrs = []s.Attr{
-			s.Hover(s.Background(hoverBg), elevation1),
-			s.Pressed(s.Background(pressedBg)),
-			s.Disabled(s.Background(cDisabledContainer), s.TextColor(cDisabledContent)),
-		}
+		bg, fg, hoverBg, pressedBg = cPrimary, cOnPrimary, cFilledHover, cFilledPressed
 	}
 
 	padX := float32(20)
-	if variant == "text" {
+	disabledBg := cDisabledContainer
+	switch variant {
+	case "text":
 		padX = 12
+		disabledBg = s.Transparent
+	case "outlined":
+		disabledBg = s.Transparent
+		variantAttrs = s.Of(s.BorderWidth(1), s.BorderColor(cOutline), s.Disabled(s.BorderColor(cDisabledContainer)))
+	default:
+		variantAttrs = s.Hover(elevation1)
 	}
 
 	attrs := []s.Attr{
-		s.Height(40), s.Padding(0, padX), s.Radius(999),
+		s.Height(40), s.Padding(0, padX), s.Radius(20),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Gap(8),
 		s.Background(bg), s.TextColor(fg),
-		s.FontSize(14), s.FontWeight(s.Medium), s.LetterSpacing(0.1), s.LineHeight(20.0 / 14.0),
+		s.FontSize(14), s.FontWeight(s.Semibold), s.LetterSpacing(0.1), s.LineHeight(20.0 / 14.0),
 		s.NoShrink(true), s.Cursor(s.CursorPointer),
+		variantAttrs,
+		s.Hover(s.Background(hoverBg)),
+		s.Pressed(s.Background(pressedBg), s.Scale(0.965), s.Radius(10)),
+		s.Disabled(s.Background(disabledBg), s.TextColor(cDisabledContent)),
 		ui.Animate(buttonTransition),
 	}
-	attrs = append(attrs, variantAttrs...)
+	if loadingFn != nil {
+		attrs = append(attrs, s.When(loadingFn, s.Disabled(s.Background(cPanel), s.TextColor(cPrimary))))
+	}
 	attrs = append(attrs, extra...)
 
-	el := ui.ButtonBase().Style(attrs...).OnClick(func() {
+	el := ui.ButtonBase().Label(strFn(label)).Style(attrs...).OnClick(func() {
 		if loadingFn != nil && loadingFn() {
 			return
 		}
@@ -230,7 +195,7 @@ func mdButton(variant string, label any, icon *ui.SVG, iconSize float32, onClick
 	}).Children(func() {
 		if loadingFn != nil {
 			ui.Show(func() bool { return loadingFn() }, func() {
-				ui.Spinner().Style(s.Width(16), s.Height(16), s.TextColor(loadingColor))
+				ui.Spinner().Style(s.Width(18), s.Height(18), s.TextColor(cPrimary))
 			}, func() {
 				if icon != nil {
 					ui.Icon(icon).Style(s.Width(iconSize), s.Height(iconSize))
@@ -258,12 +223,12 @@ func mdButton(variant string, label any, icon *ui.SVG, iconSize float32, onClick
 func iconButton(icon *ui.SVG, iconSize, size float32, label string, onClick func(), disabled any, tooltip string) ui.Element {
 	disabledFn := boolFn(disabled)
 	el := ui.ButtonBase().Label(label).Style(
-		s.Width(size), s.Height(size), s.Radius(999),
+		s.Width(size), s.Height(size), s.Radius(size/2),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Background(s.Transparent), s.TextColor(cOnSurfaceVariant),
 		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(cOnSurfaceTint), s.TextColor(cOnSurface)),
-		s.Pressed(s.Background(cOnSurfaceTintPressed)),
+		s.Pressed(s.Background(cOnSurfaceTintPressed), s.Scale(0.91), s.Radius(9)),
 		s.Disabled(s.Background(s.Transparent), s.TextColor(cDisabledContent)),
 		ui.Animate(buttonTransition),
 	).OnClick(func() {

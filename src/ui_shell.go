@@ -62,7 +62,6 @@ func (a *app) sidebar(narrow *ui.Memo[bool]) {
 	ui.Column().Style(
 		s.Height(s.Fill), s.Direction(s.Vertical),
 		s.Background(cSurfaceContainerLow),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(cOutlineVariant),
 		s.Padding(14, 10),
 		s.Gap(4),
 		s.Overflow(s.Clip),
@@ -81,8 +80,9 @@ func (a *app) sidebar(narrow *ui.Memo[bool]) {
 		ui.Animate(sidebarTransition),
 	).Children(func() {
 		a.navItem("dashboard", "汉化", "汉化管理", icTranslate, narrow)
-		a.navItem("settings", "设置", "偏好设置", icSettings, narrow)
 		a.sidebarTargets(narrow)
+		ui.Box().Style(s.Grow(1))
+		a.navItem("settings", "设置", "偏好设置", icSettings, narrow)
 	})
 }
 
@@ -96,8 +96,8 @@ func (a *app) sidebarTargets(narrow *ui.Memo[bool]) {
 		)
 		ui.Show(func() bool { return !narrow.Get() }, func() {
 			ui.Text("目标应用").Style(
-				s.FontSize(11), s.FontWeight(s.Medium), s.LetterSpacing(0.8),
-				s.LineHeight(14.0/11.0), s.TextColor(cOnSurfaceVariant),
+				s.FontSize(12), s.FontWeight(s.Semibold), s.LetterSpacing(0.6),
+				s.LineHeight(1.35), s.TextColor(cOnSurfaceVariant),
 				s.Padding(0, 14), s.MarginBottom(2),
 			)
 		})
@@ -118,7 +118,8 @@ func (a *app) sidebarTarget(id, name, detail string, icon *ui.SVG, narrow *ui.Me
 		Tooltip(name+" · "+detail).
 		OnClick(func() { a.setTarget(id, true) }).
 		Style(
-			s.Width(s.Fill), s.Height(52), s.Radius(14),
+			s.Width(s.Fill), s.Height(52), s.Radius(26),
+			s.Pressed(s.Scale(0.965), s.Radius(12)),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Cursor(s.CursorPointer), s.NoShrink(true),
 			ui.Animate(buttonTransition),
@@ -132,13 +133,12 @@ func (a *app) sidebarTarget(id, name, detail string, icon *ui.SVG, narrow *ui.Me
 				if isActive() {
 					return s.Of(
 						s.Background(cPrimaryContainer),
-						s.BorderWidth(1), s.BorderColor(cPrimary),
+						s.Radius(26, 12, 26, 12),
 						s.TextColor(cOnPrimaryContainer),
 					)
 				}
 				return s.Of(
 					s.Background(s.Transparent),
-					s.BorderWidth(1), s.BorderColor(s.Transparent),
 					s.TextColor(cOnSurfaceVariant),
 					s.Hover(s.Background(cOnSurfaceTint)),
 					s.Pressed(s.Background(cOnSurfaceTintPressed)),
@@ -146,20 +146,24 @@ func (a *app) sidebarTarget(id, name, detail string, icon *ui.SVG, narrow *ui.Me
 			}),
 		).Children(func() {
 		ui.Box().Style(
-			s.Width(28), s.Height(28), s.Radius(8),
-			s.Background(cSurfaceContainerHigh),
+			s.Width(32), s.Height(32), s.Radius(16),
+			s.Background(cSurfaceContainerLowest),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		).Children(func() {
 			ui.Image(icon).Fit(ui.Contain).Style(s.Width(22), s.Height(22), s.NoShrink(true))
 		})
 		ui.Show(func() bool { return !narrow.Get() }, func() {
 			ui.Text(name).Style(
-				s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(cOnSurface), s.SingleLine(true),
+				s.Grow(1), s.FontSize(13), s.FontWeight(s.Weight(550)), s.SingleLine(true),
+				s.When(isActive, s.FontWeight(s.Weight(675))),
 			)
 		})
-		ui.Show(func() bool { return !narrow.Get() && isActive() }, func() {
-			ui.Box().Style(s.Grow(1))
-			ui.Icon(icInfoFill).Style(s.Width(14), s.Height(14), s.TextColor(cPrimary), s.NoShrink(true))
+		ui.Show(isActive, func() {
+			ui.Box().Style(
+				s.Width(7), s.Height(7), s.Radius(4), s.Background(cPrimary), s.NoShrink(true),
+				s.When(narrow.Get, s.Position(s.Absolute), s.Right(3), s.Top(23)),
+				ui.Animate(buttonTransition), s.Enter(s.Scale(0.4)),
+			)
 		})
 	})
 }
@@ -172,7 +176,8 @@ func (a *app) navItem(id, label, tip string, icon *ui.SVG, narrow *ui.Memo[bool]
 		Tooltip(tip).
 		OnClick(func() { a.page.Set(id) }).
 		Style(
-			s.Width(s.Fill), s.Height(52), s.Radius(999),
+			s.Width(s.Fill), s.Height(52), s.Radius(26),
+			s.Pressed(s.Scale(0.965), s.Radius(12)),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Cursor(s.CursorPointer), s.NoShrink(true),
 			ui.Animate(buttonTransition),
@@ -185,8 +190,8 @@ func (a *app) navItem(id, label, tip string, icon *ui.SVG, narrow *ui.Memo[bool]
 			s.Dynamic(func() s.Attr {
 				if isActive() {
 					return s.Of(
-						s.Background(cSecondaryContainer),
-						s.TextColor(cOnSecondaryContainer),
+						s.Background(cPrimary),
+						s.TextColor(cOnPrimary),
 						s.FontSize(14), s.FontWeight(s.Bold), s.LetterSpacing(0.1),
 					)
 				}
@@ -217,21 +222,19 @@ func (a *app) titlebar() {
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10),
 		s.NoShrink(true),
 		s.Background(cSurfaceContainerLow),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(cOutlineVariant),
 		s.Dynamic(func() s.Attr {
 			return s.Padding(0, bar.Get().Right, 0, 16)
 		}),
 	).Children(func() {
 		ui.Image(icLogo).Fit(ui.Contain).Style(s.Width(24), s.Height(24), s.NoShrink(true))
 		ui.Text("AgentToCN").Style(
-			s.FontSize(14), s.FontWeight(s.Medium), s.LetterSpacing(0.15),
-			s.LineHeight(1.2), s.TextColor(cOnSurface), s.SingleLine(true), s.NoShrink(true),
+			emphasizedTitle(17), s.TextColor(cOnSurface), s.SingleLine(true), s.NoShrink(true),
 		)
 		ui.Text("汉化工具").Style(
-			s.FontSize(11.5), s.FontWeight(s.Medium), s.LetterSpacing(0.4),
+			s.FontSize(12), s.FontWeight(s.Medium), s.LetterSpacing(0.4),
 			s.LineHeight(1.2), s.TextColor(cOnSurfaceVariant), s.NoShrink(true),
 		)
-		mdBadge(appVersionLabel, "default", false, s.FontSize(9.5), s.Padding(1, 7))
+		mdBadge(appVersionLabel, "default", false, s.FontSize(11), s.Padding(2, 8))
 	})
 }
 
@@ -263,7 +266,7 @@ func (a *app) toastViewport() {
 		},
 		func(t ui.ToastParts) {
 			t.Root.Style(
-				s.MinHeight(44), s.MaxWidth(420), s.Padding(10, 20), s.Radius(4),
+				s.MinHeight(48), s.MaxWidth(420), s.Padding(12, 20), s.Radius(24, 24, 8, 24),
 				s.Background(cInverseSurface), s.TextColor(cInverseOnSurface),
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10),
 				elevation3,
@@ -285,7 +288,7 @@ func (a *app) conflictDialog() {
 	ui.DialogBase(a.showConflict, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(cScrim))
 		panel.Style(
-			s.Width(440), s.MaxWidth(s.Percent(90)), s.Padding(24), s.Radius(28),
+			s.Width(460), s.MaxWidth(s.Percent(90)), s.Padding(26), s.Radius(32),
 			s.Background(cSurfaceContainerHigh), s.BorderWidth(0),
 			elevation3,
 			s.Direction(s.Vertical), s.Gap(16),
@@ -296,7 +299,7 @@ func (a *app) conflictDialog() {
 
 		ui.Row().Style(s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(16)).Children(func() {
 			ui.Box().Style(
-				s.Width(48), s.Height(48), s.Radius(12),
+				s.Width(52), s.Height(52), s.Radius(26, 26, 10, 26),
 				s.Background(cWarningContainer), s.TextColor(cOnWarningContainer),
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 			).Children(func() {
@@ -304,7 +307,7 @@ func (a *app) conflictDialog() {
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Text(func() string { return a.targetDisplay() + " 正在运行" }).Style(
-					s.FontSize(20), s.FontWeight(s.Regular), s.LineHeight(28.0/20.0), s.TextColor(cOnSurface),
+					emphasizedTitle(23), s.TextColor(cOnSurface),
 				)
 				ui.Text(func() string {
 					return "修改应用核心文件前需要先关闭正在运行的 " + a.targetDisplay() + " 实例，以避免文件被操作系统锁定导致补丁写入失败。"

@@ -26,6 +26,8 @@ func mustLogo() *ui.SVG {
 }
 
 var (
+	icBloom         = mustIcon("bloom")
+	icCheck         = mustIcon("check")
 	icTranslate     = mustIcon("translate")
 	icSettings      = mustIcon("settings")
 	icWarningFill   = mustIcon("warning_fill")
