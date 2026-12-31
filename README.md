@@ -2,7 +2,7 @@
 
 AgentToCN 是一个面向 Windows 的简体中文汉化工具，为 Google Antigravity、Capy、Claude Desktop 与 Claude Code 提供可逆的本地化支持。项目基于 Go 与 MyGo 原生 UI 构建，提供图形界面与命令行两种用法，可自动探测核心文件、备份官方原版、安装或更新汉化补丁、还原英文原版、清理临时缓存并启动目标应用。
 
-当前版本 0.1.0。本项目为第三方社区工具，与 Google、Scrapybara、Anthropic 均无关联；汉化通过修改本机安装文件实现，操作前请自行评估风险并保留官方安装包。
+当前版本 0.2.0。本项目为第三方社区工具，与 Google、Scrapybara、Anthropic 均无关联。汉化会修改本机安装文件，操作前请自行评估风险并保留官方安装包。
 
 ## 核心功能
 
@@ -153,14 +153,14 @@ cd src
 - `-Platform windows/amd64` 或 `windows/arm64`：指定目标平台，默认 `windows/amd64`。
 - `-Version <version>` / `-Out <dir>`：覆盖本次构建版本号或输出目录（相对路径以 `src` 为基准，默认使用 `mygo.json` 的 `out`）。
 
-默认输出为 `src/out/windows-amd64/AgentToCN-v<version>.exe`（例如 `AgentToCN-v0.1.0.exe`，同时复制 `icon.png` 等资源）。使用 `-Installer` 时安装包输出到同一目录。构建默认输出目录时若检测到 `AgentToCN` 正在运行会提前报错，避免输出目录被占用；可使用 `-Out` 输出到其他目录。
+默认输出为 `src/out/windows-amd64/AgentToCN-v<version>.exe`（例如 `AgentToCN-v0.2.0.exe`，同时复制 `icon.png` 等资源）。使用 `-Installer` 时安装包输出到同一目录。构建默认输出目录时若检测到 `AgentToCN` 正在运行会提前报错，避免输出目录被占用。可使用 `-Out` 输出到其他目录。
 
 ### 发布词典包
 
-默认下载目录为 `https://github.com/haoze-evolluling/AgentToCN/releases/download/v<版本号>/`，版本来自 `mygo.json` 或 `-Version`。也可在构建时指定自有 HTTPS 文件目录。
+GitHub Release 标签使用不带 `v` 的版本号。版本来自 `mygo.json` 或 `-Version`，输入 `0.2.0` 或 `v0.2.0` 时，默认词典下载目录均为 `https://github.com/haoze-evolluling/AgentToCN/releases/download/0.2.0/`。也可在构建时指定自有 HTTPS 文件目录。
 
 ```powershell
-.\build.ps1 -Version 0.1.0 -DictionaryBaseUrl https://example.org/agenttocn/dictionaries
+.\build.ps1 -Version 0.2.0 -DictionaryBaseUrl https://example.org/agenttocn/dictionaries
 ```
 
 构建脚本只生成文件，不执行上传。发布时，将本次构建列出的四份 `AgentToCN-<目标>-<SHA256>.zip` 原样放入对应版本的 GitHub Release 或指定目录，并分发匹配的 EXE。ZIP 默认在 `src/out/dictionaries/`，使用 `-Out` 时位于该输出目录的 `dictionaries/` 子目录。相同内容的词典包可供 x64 和 ARM64 共用。修改词典后须重新构建 EXE，确保内嵌摘要与新包匹配。请保留旧版 EXE 仍需下载的资源。
@@ -185,7 +185,7 @@ try {
 }
 ```
 
-手动构建生成 `AgentToCN.exe`。未设置上述构建标签时，`go build`、`go test` 和 `go tool mygo build` 均可直接使用原始资源。使用 `build.ps1` 构建时会按 `mygo.json` 的 `version`（或 `-Version` 覆盖值）自动重命名为 `AgentToCN-v<version>.exe`。版本号需要同步修改 `src/mygo.json` 的 `version` 与 `src/app.go` 中的 `appVersion`、`appVersionLabel`。
+手动构建生成 `AgentToCN.exe`。未设置上述构建标签时，`go build`、`go test` 和 `go tool mygo build` 均可直接使用原始资源。使用 `build.ps1` 构建时会按 `mygo.json` 的 `version`（或 `-Version` 覆盖值）自动重命名为 `AgentToCN-v<version>.exe`。发布前需同步更新 `src/mygo.json` 的 `version`、`src/app.go` 的 `appVersion` 和 `TestDashboardView` 的版本断言。界面的 `appVersionLabel` 直接使用 `appVersion`。
 
 ### 测试
 

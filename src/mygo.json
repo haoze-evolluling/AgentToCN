@@ -1,7 +1,7 @@
 {
   "name": "AgentToCN",
   "identifier": "com.agenttocn.app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "copyright": "Copyright © 2026 AgentToCN",
   "publisher": "AgentToCN",
   "out": "out"

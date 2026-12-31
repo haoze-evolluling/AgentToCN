@@ -26,7 +26,7 @@ func (p Pack) Filename(target string) string {
 
 func BaseURL(base, version string) (string, error) {
 	if base == "" {
-		base = Repository + "/releases/download/v" + strings.TrimPrefix(version, "v")
+		base = Repository + "/releases/download/" + strings.TrimPrefix(version, "v")
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||

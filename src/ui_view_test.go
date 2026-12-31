@@ -47,7 +47,7 @@ func TestDashboardView(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 
 	for _, want := range []string{
-		"AgentToCN", "汉化工具", "0.1.0", "汉化", "设置",
+		"AgentToCN", "汉化工具", "0.2.0", "汉化", "设置",
 		"本地汉化管理", "汉化工作台", "已汉化",
 		"目标应用", "Antigravity", "Capy", "Claude Desktop", "Claude Code",
 		"当前为简体中文界面，可更新补丁或随时还原官方英文原版。",

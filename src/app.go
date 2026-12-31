@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	appVersion           = "0.1.0"
-	appVersionLabel      = "0.1.0"
+	appVersion           = "0.2.0"
+	appVersionLabel      = appVersion
 	githubRepoURL        = dict.Repository
 	antigravityZhRepoURL = "https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization"
 	capyZhRepoURL        = "https://github.com/NJjojoj/capy-zh"
