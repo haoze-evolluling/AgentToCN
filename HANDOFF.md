@@ -1,57 +1,41 @@
-# AgentToCN 0.2.0 交接记录
+# AgentToCN 0.2.0 发布记录
 
-本轮按用户最新要求停在交接。保留上游 Claude Desktop 的现有实现，保留工作区内 6 个文件的修改，仅提交本交接文档。没有推送、打标签、创建草稿或发布附件。
+AgentToCN 0.2.0 已按 [0.1.0](https://github.com/haoze-evolluling/AgentToCN/releases/tag/0.1.0) 的发布格式完成发布，并保留既有 Claude Desktop 上游实现。
 
-## 1. 当前总目标与验收标准
+## 1. 发布信息
 
-原目标是沿用 [0.1.0 的发布格式](https://github.com/haoze-evolluling/AgentToCN/releases/tag/0.1.0) 交付 AgentToCN 0.2.0，并验证用户能在线获取词典、复用缓存和还原原版。当前只完成了本地版本与下载目录修正及部分验证，正式发布仍待处理。
+- 发布地址：https://github.com/haoze-evolluling/AgentToCN/releases/tag/0.2.0
+- 标签：`0.2.0`，指向提交 `9a56659aca2cff7e77931237cd55134ec4794a7f`
+- 标题：`AgentToCN v0.2.0`
+- 正文：`v0.2.0`
+- 状态：公开正式版、Latest
 
-| 项目 | 原定验收标准 |
-| --- | --- |
-| 仓库与分支 | `haoze-evolluling/AgentToCN` 的 `main`，标签指向经验证的发布提交 |
-| 版本标识 | 标签为 `0.2.0`，标题为 `AgentToCN v0.2.0`，正文仅一行 `v0.2.0` |
-| 发布状态 | 公开正式版、Latest |
-| 附件 | Windows x64 的 `AgentToCN-v0.2.0.exe` 及 Antigravity、Capy、Claude Code、Claude Desktop 各一个词典 ZIP，共五件 |
-| 一致性 | EXE 版本、内嵌清单和下载目录一致，附件名称、大小、SHA-256 与实际文件逐一匹配 |
-| 功能 | 隔离配置、无预置 ZIP、空缓存，使用模拟 Claude Code npm 文件验证首次下载、缓存命中和还原后文件一致 |
+| 附件 | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| `AgentToCN-v0.2.0.exe` | 14,674,944 | `028546b40e56421ccc8ba0f242bc1be210e3b3b35fc942196364d788683ea8a8` |
+| `AgentToCN-antigravity-bdbe2048e1354483b5ae4397152687c9b12c7c2cfe3d1f4b5b7d26cf742bb62d.zip` | 177,475 | `bdbe2048e1354483b5ae4397152687c9b12c7c2cfe3d1f4b5b7d26cf742bb62d` |
+| `AgentToCN-capy-3dd5a94fea6cb0facaa81975330626698e2b2c29e1dd215f792da6862bf926ed.zip` | 145,289 | `3dd5a94fea6cb0facaa81975330626698e2b2c29e1dd215f792da6862bf926ed` |
+| `AgentToCN-claude-code-c228cd78604b4e4593165cc9ccce0d304161eed2f26461d1a5fddd0195ad5c59.zip` | 192,741 | `c228cd78604b4e4593165cc9ccce0d304161eed2f26461d1a5fddd0195ad5c59` |
+| `AgentToCN-claude-desktop-072a4b2b1632f993a02d5f2dfbb059f2f03dbea3e9a2ef879bc3e2f65a6dba6d.zip` | 2,438,462 | `072a4b2b1632f993a02d5f2dfbb059f2f03dbea3e9a2ef879bc3e2f65a6dba6d` |
 
-## 2. 已完成改动清单
+EXE 内嵌清单的 `BaseURL` 为 `https://github.com/haoze-evolluling/AgentToCN/releases/download/0.2.0`，四个词典包的名称、大小和 SHA-256 与上表一致。
 
-写入本交接前，本地 `main` 为 `1a71968`，领先 `origin/main`（`5b98ab7aabe9`）4 个提交。提交本文件后会再增加一个文档提交。此前 `f34ad9a` 已完成内嵌资源压缩，`d8ba245` 已完成 19 份 JSON 拆分、四目标词典下载与缓存，无需重新实现。
+## 2. 本轮改动
 
-以下 6 个文件均为本轮修改，**保留在当前工作区，未暂存、未提交**。仅拉取 Git 提交无法取得这些修改。请在当前目录接手，先核对差异。
+- `9a56659` `fix: 修正 0.2.0 版本标识与词典默认下载目录`：`dict.BaseURL` 默认使用不带 `v` 的标签目录并兼容带 `v` 的版本输入；同步 `src/mygo.json`、`src/app.go`、`src/ui_view_test.go`、`manifest_test.go` 与 `README.md` 到 0.2.0。
+- 更早提交 `f34ad9a`、`d8ba245` 已完成内嵌资源压缩、19 份 JSON 拆分与四目标词典按需下载和缓存。
+- 未修改 `src/internal/patcher` 与 `src/patches` 下的 Claude Desktop 上游实现：`Claude.exe` 完整性哈希同步、`cowork-svc.exe` 签名校验分支修补、`app.asar` 与 `ion-dist.asar` 就地改写均保持原样。
 
-| 路径 | 实际修改 |
-| --- | --- |
-| `src/internal/dict/manifest.go` | `BaseURL` 默认使用无 `v` 的标签目录，仍接受带 `v` 的版本输入。自定义目录和原有校验规则保持不变。 |
-| `src/internal/dict/manifest_test.go` | `TestBaseURL` 覆盖 `0.2.0` 和 `v0.2.0` 生成同一地址，并验证显式指定的目录不会被版本覆盖。 |
-| `src/mygo.json` | `version` 更新到 `0.2.0`。 |
-| `src/app.go` | `appVersion` 更新到 `0.2.0`，`appVersionLabel` 引用 `appVersion`。 |
-| `src/ui_view_test.go` | `TestDashboardView` 的显示版本断言改为 `0.2.0`。 |
-| `README.md` | 更新版本示例、词典默认目录及版本同步说明。 |
+## 3. 已执行验证
 
-已通过 `git diff --quiet HEAD -- src/internal/patcher src/patches` 确认补丁实现和上游资源无改动。讨论过的 Claude Desktop 行为变更没有写入代码。
+- `build.ps1 -Platform windows/amd64 -Out out/release-0.2.0` 完整流程通过：Go 单元测试、MyGo vet、Antigravity 引擎 89/89、Capy 引擎 74/74；生成 14,674,944 字节 x64 EXE 与四份词典 ZIP。
+- `go test -count=1 ./...` 与 `go test -count=1 -tags=packed,mygo_nowebview ./...`（指向发布词典目录）全部通过；`go vet pack_patches.go patches.go`、`go mod tidy -diff` 退出 0。
+- 公开下载五个附件均返回 HTTP 200，文件大小与 SHA-256 和本地发布产物逐一匹配；EXE 文件版本为 `0.2.0`。
+- 隔离环境运行公开下载的 `AgentToCN-v0.2.0.exe` 验证 Claude Code 模拟 npm 文件：首次在线下载词典并写入缓存，二次安装命中缓存，还原后 `cli.js` 与原文件一致。
+- 隔离环境复制真实 Claude Desktop 19.56994.1.0 安装目录并从官方备份还原为干净状态后验证：在线下载 claude-desktop 词典、汉化前端 432 个文件共 2,523 处替换、更新 9 个运行时覆盖层、写入 `ion-dist/i18n/zh-CN.json` 与 `resources/zh-CN.json`、合并 `app.asar` 主进程词库 7,292 条、同步 `Claude.exe` 两处完整性哈希、修补 `cowork-svc.exe` 签名校验分支、写入隔离 `config.json` 的 `locale=zh-CN`；执行还原后 `app.asar`、`ion-dist.asar`、`cowork-svc.exe` 与 `claude.exe` 均与原始文件逐字节一致，中文资源移除，语言恢复为 `en-US`。真实安装目录未被修改。
+- 真实 19.56994.1.0 副本上斜杠命令菜单补丁因未匹配唯一锚点被跳过，日志与上游安装器一致，其余流程正常完成。
 
-## 3. 已运行验证与真实结果
+## 4. 说明
 
-- 在仓库根目录执行了 `git fetch origin --tags`、`git log --oneline origin/main..HEAD`、`git ls-remote` 和 `gh release list`。核对时远端仅有 `0.1.0`，没有发现 `0.2.0` 标签或 Release。上一版标题、正文和单个 EXE 的命名已通过 `gh release view 0.1.0` 核实。
-- 在 `src/` 先修改测试，再执行 `go test -count=1 -run '^TestBaseURL$' ./internal/dict`。两个输入均复现错误目录 `/releases/download/v0.2.0`。修复后期望目录为 `/releases/download/0.2.0`。
-- `go test -count=1 -v ./internal/dict` 和 `go test -count=1 -tags=packed -v ./internal/dict` 均通过，覆盖地址、缓存修复、版本变化、异常响应、重定向、大小限制和超时。
-- `go vet pack_patches.go patches.go` 和 `go mod tidy -diff` 均退出 0，模块文件无差异。
-- `go test -run '^TestDashboardView$' -count=1 -v .` 已收取后台进程的最终结果，测试通过，退出 0。
-- `git diff --check` 通过。Git 提示两个词典 Go 文件下次检出时会转为 CRLF。`gofmt -l` 列出 `app.go` 和 `ui_view_test.go`，两者工作区均为 CRLF。本轮未对整文件做格式化。
-- 本轮未执行全量测试、MyGo 检查、JS 引擎回归或正式构建。`src/out/release-0.2.0/` 尚不存在。未验证实际发布附件、公开下载、隔离 EXE 安装还原或四款真实应用。旧版构建和此前的模拟测试不能作为本版验收结果。
-
-## 4. 未完成事项与下一步第一条指令
-
-1. 在原工作区先执行 `git status --short --branch`，再执行 `git diff -- README.md src/app.go src/mygo.json src/ui_view_test.go src/internal/dict/manifest.go src/internal/dict/manifest_test.go`。确认上述 6 个文件的改动仍在，避免覆盖或重复修改。
-2. 核对用户对上游逻辑的最新要求。既有 Claude Desktop 流程涉及第三方程序签名验证和资源完整性检查，本轮没有更改这些行为。用户要求保留原实现。有关发布范围与签名验证的分歧仍未解决，接手时先说明边界，不要自行移除、替换或调整上游实现。
-3. 用户本轮最后要求仅交接。后续先明确允许继续的范围，再决定如何处理这 6 个文件和未完成的验收。当前没有可标为已验证的发布提交或产物。
-
-## 5. 关键约束与已排雷结论
-
-- 按根目录 `AGENTS.md` 在当前分支工作，不使用 worktree。代码文件不超过 1000 行，只提交已完成且相关的修改，提交信息使用中文 Conventional Commits。
-- 用户已明确要求保留既有上游逻辑。此前关于修改签名验证相关行为的讨论已被用户后续要求取代。本次交接不代表授权公开发布。
-- 版本标签不带 `v`，标题、正文与 EXE 文件名中的版本带 `v`。单独传入 `-Version` 无法同步界面版本。
-- 保护真实用户环境。功能测试需隔离 `LOCALAPPDATA`、`APPDATA`、`USERPROFILE` 和 `CLAUDE_CONFIG_DIR`，不关闭真实应用，不写入用户配置。不要记录凭据、个人路径或其他敏感信息。
-- 更早的体积对比与历史验证见 `d8ba245` 的 `HANDOFF.md`。该记录仅供对照，旧输出目录及其中的 0.1.0 文件均保留原状。
+- 本次发布仅包含 Windows x64 主程序，与 0.1.0 一致；ARM64 未构建发布。
+- 词典缓存位于 `%LOCALAPPDATA%\AgentToCN\dictionaries\`；安装前需退出 Claude Desktop，真实应用升级后重新执行安装即可。
