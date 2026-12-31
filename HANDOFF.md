@@ -1,70 +1,57 @@
-# AgentToCN 0.2.0 正式发布交接
+# AgentToCN 0.2.0 交接记录
+
+本轮按用户最新要求停在交接。保留上游 Claude Desktop 的现有实现，保留工作区内 6 个文件的修改，仅提交本交接文档。没有推送、打标签、创建草稿或发布附件。
 
 ## 1. 当前总目标与验收标准
 
-用户要求沿用上一版格式发布 GitHub Release 0.2.0，同时发布可用的构建产物。本轮按要求先写交接，尚未改版本、推送、打标签、创建 Release 或上传附件。
+原目标是沿用 [0.1.0 的发布格式](https://github.com/haoze-evolluling/AgentToCN/releases/tag/0.1.0) 交付 AgentToCN 0.2.0，并验证用户能在线获取词典、复用缓存和还原原版。当前只完成了本地版本与下载目录修正及部分验证，正式发布仍待处理。
 
-已用 GitHub CLI 核对 [上一版正式发布](https://github.com/haoze-evolluling/AgentToCN/releases/tag/0.1.0)。上一版只有一个自上传附件，HTTP 范围请求读取 EXE 的 PE 头确认其为 x64（机器类型 `0x8664`）。
-
-| 字段 | 上一版实际值 | 0.2.0 验收要求 |
-| --- | --- | --- |
-| 仓库与分支 | `haoze-evolluling/AgentToCN` 的 `main` | 同一仓库和分支，标签指向完成验证的发布提交 |
-| 标签 | `0.1.0` | `0.2.0`，无前缀 v |
-| 标题 | `AgentToCN v0.1.0` | `AgentToCN v0.2.0` |
-| 正文 | 仅一行 `v0.1.0` | 仅一行 `v0.2.0`，不自动生成更新日志 |
-| 状态 | 正式版、Latest | 公开、非预发布、Latest |
-| 自上传附件 | `AgentToCN-v0.1.0.exe`，26,446,336 字节 | `AgentToCN-v0.2.0.exe`（Windows x64）和四个配套词典 ZIP，共五件 |
-
-按上一版保留单个 x64 主程序。0.2.0 的四个词典 ZIP 是按需汉化必需的独立附件。GitHub 自动生成的源码压缩包不计入五件。验收时须核对公开页面、标签提交、五个附件的文件名、大小及 SHA-256，并用发布的 EXE 在隔离目录验证首次在线下载、缓存复用和还原。
+| 项目 | 原定验收标准 |
+| --- | --- |
+| 仓库与分支 | `haoze-evolluling/AgentToCN` 的 `main`，标签指向经验证的发布提交 |
+| 版本标识 | 标签为 `0.2.0`，标题为 `AgentToCN v0.2.0`，正文仅一行 `v0.2.0` |
+| 发布状态 | 公开正式版、Latest |
+| 附件 | Windows x64 的 `AgentToCN-v0.2.0.exe` 及 Antigravity、Capy、Claude Code、Claude Desktop 各一个词典 ZIP，共五件 |
+| 一致性 | EXE 版本、内嵌清单和下载目录一致，附件名称、大小、SHA-256 与实际文件逐一匹配 |
+| 功能 | 隔离配置、无预置 ZIP、空缓存，使用模拟 Claude Code npm 文件验证首次下载、缓存命中和还原后文件一致 |
 
 ## 2. 已完成改动清单
 
-本轮仅更新 `HANDOFF.md`。交接前本地 `main` 为 `d8ba2458fd74`，工作区干净，领先远端 `main` 三个提交。交接文档提交后将再多一个本地提交。上一版标签 `0.1.0` 指向 `2bbf89943bff`，远端 `main` 已包含其后的图标、文件名、文档与重构等改动。
+写入本交接前，本地 `main` 为 `1a71968`，领先 `origin/main`（`5b98ab7aabe9`）4 个提交。提交本文件后会再增加一个文档提交。此前 `f34ad9a` 已完成内嵌资源压缩，`d8ba245` 已完成 19 份 JSON 拆分、四目标词典下载与缓存，无需重新实现。
 
-| 本地提交 | 关键文件与改动 |
+以下 6 个文件均为本轮修改，**保留在当前工作区，未暂存、未提交**。仅拉取 Git 提交无法取得这些修改。请在当前目录接手，先核对差异。
+
+| 路径 | 实际修改 |
 | --- | --- |
-| `f34ad9a` | `src/build.ps1`、`src/pack_patches.go`、`src/patches.go`、`src/patches_packed.go` 引入 Zstandard 压缩，发布构建使用 `packed,mygo_nowebview`。 |
-| `a377a4c` | 上一轮体积分析交接文档。 |
-| `d8ba245` | `src/pack_patches.go` 的 `dictionaryTarget`、`pack` 按四个目标拆分 19 份 JSON，内嵌 ZIP 注释保存清单。`src/internal/dict/manifest.go`、`cache.go`、`download_windows.go` 实现下载地址、WinHTTP、SHA-256 和缓存。`src/patches_packed.go` 的 `ForTarget` 与 `src/internal/patcher/targets.go` 的 `ApplyPatchFor` 在安装前准备词典。 |
-| 同上 | `src/patches/capy/` 下的两个 JS 模板与三份 JSON 通过 `src/internal/patcher/capy.go` 的 `capyScripts` 组装。`src/patches_packed_test.go`、`src/internal/dict/*_test.go`、`src/internal/patcher/capy_test.go` 和 `src/scripts/test_capy_engine.js` 已覆盖新流程。 |
+| `src/internal/dict/manifest.go` | `BaseURL` 默认使用无 `v` 的标签目录，仍接受带 `v` 的版本输入。自定义目录和原有校验规则保持不变。 |
+| `src/internal/dict/manifest_test.go` | `TestBaseURL` 覆盖 `0.2.0` 和 `v0.2.0` 生成同一地址，并验证显式指定的目录不会被版本覆盖。 |
+| `src/mygo.json` | `version` 更新到 `0.2.0`。 |
+| `src/app.go` | `appVersion` 更新到 `0.2.0`，`appVersionLabel` 引用 `appVersion`。 |
+| `src/ui_view_test.go` | `TestDashboardView` 的显示版本断言改为 `0.2.0`。 |
+| `README.md` | 更新版本示例、词典默认目录及版本同步说明。 |
 
-发布前先完整阅读 `AGENTS.md`、本文件、`README.md` 的构建与发布章节、`src/build.ps1`、`src/mygo.json`、`src/app.go`、`src/ui_view_test.go`、`src/internal/dict/manifest.go`、`src/internal/dict/manifest_test.go`、`src/pack_patches.go` 与 `src/patches_packed.go`。
+已通过 `git diff --quiet HEAD -- src/internal/patcher src/patches` 确认补丁实现和上游资源无改动。讨论过的 Claude Desktop 行为变更没有写入代码。
 
 ## 3. 已运行验证与真实结果
 
-本轮做了只读发布检查，尚未构建或验证 0.2.0。
-
-- `git status --short --branch`、`git log --oneline --decorate -6`、`git tag --list` 和 GitHub API 显示远端 `main` 为 `5b98ab7aabe9`，远端仅有标签 `0.1.0`。交接时未发现 `0.2.0` 标签或 Release。
-- `gh release list -R haoze-evolluling/AgentToCN`、`gh release view 0.1.0 -R haoze-evolluling/AgentToCN --json name,tagName,body,assets,url,isDraft,isPrerelease,targetCommitish` 成功。上一版附件的公网上游请求返回 HTTP 206。只读访问正常，写入权限尚未实测。
-- **已发现发布阻塞项**。现有 `dict.BaseURL` 默认拼接 `/releases/download/v0.2.0`，上一版格式对应的路径是 `/releases/download/0.2.0`。当前测试也写死了带 v 的目录。若沿用默认值直接发布，客户端指向错误标签。尚未进行实际 0.2.0 公网请求。
-
-以下来自 `d8ba245` 前的本地验收，用于回归参考。已有 EXE 版本仍是 0.1.0，不得当作 0.2.0 附件。
-
-- Windows、Go 1.27.4、Node.js 26.13.1。此前在 `src/` 下执行 `./build.ps1`、开发及发布标签的 `go test -count=1`、MyGo vet、Antigravity 89/89、Capy 74/74 均通过。校验 106 个资源，四目标模拟离线安装并在无词典缓存时还原。HTTP 测试涵盖首次下载、损坏、版本变化、超时、断网、重定向及失败无写入。x64 EXE 配合本机服务器和模拟 Claude Code npm 目录验证通过。
-- 同工具链 x64 从 17,547,264 降至 14,674,944 字节，ARM64 从 16,166,912 降至 13,290,496 字节。ARM64 仅交叉构建。内嵌 ZIP 为 626,639 字节。四包分别为 Antigravity 177,475、Capy 145,289、Claude Code 192,741、Claude Desktop 2,438,462 字节。合计 2,953,967 字节。正式版以重新构建并校验后的大小和摘要为准。
-- 未验证真实 GitHub 词典下载或四款真实应用完整安装。此前清理临时输出时自动审批返回 `blocked by policy`，留下 `src/out/compare-http/`、`src/out/compare-winhttp/`、`src/out/verify-dict-KF4beA/`。这些目录已被 Git 忽略，不影响发布。
+- 在仓库根目录执行了 `git fetch origin --tags`、`git log --oneline origin/main..HEAD`、`git ls-remote` 和 `gh release list`。核对时远端仅有 `0.1.0`，没有发现 `0.2.0` 标签或 Release。上一版标题、正文和单个 EXE 的命名已通过 `gh release view 0.1.0` 核实。
+- 在 `src/` 先修改测试，再执行 `go test -count=1 -run '^TestBaseURL$' ./internal/dict`。两个输入均复现错误目录 `/releases/download/v0.2.0`。修复后期望目录为 `/releases/download/0.2.0`。
+- `go test -count=1 -v ./internal/dict` 和 `go test -count=1 -tags=packed -v ./internal/dict` 均通过，覆盖地址、缓存修复、版本变化、异常响应、重定向、大小限制和超时。
+- `go vet pack_patches.go patches.go` 和 `go mod tidy -diff` 均退出 0，模块文件无差异。
+- `go test -run '^TestDashboardView$' -count=1 -v .` 已收取后台进程的最终结果，测试通过，退出 0。
+- `git diff --check` 通过。Git 提示两个词典 Go 文件下次检出时会转为 CRLF。`gofmt -l` 列出 `app.go` 和 `ui_view_test.go`，两者工作区均为 CRLF。本轮未对整文件做格式化。
+- 本轮未执行全量测试、MyGo 检查、JS 引擎回归或正式构建。`src/out/release-0.2.0/` 尚不存在。未验证实际发布附件、公开下载、隔离 EXE 安装还原或四款真实应用。旧版构建和此前的模拟测试不能作为本版验收结果。
 
 ## 4. 未完成事项与下一步第一条指令
 
-1. **第一条指令**在仓库根目录执行 `git status --short --branch`，再执行 `git fetch origin --tags`、`git log --oneline origin/main..HEAD`、`gh release list -R haoze-evolluling/AgentToCN`，复核远端与待发布改动。将 `src/internal/dict/manifest.go` 的默认目录改为无 v 的标签路径，同时更新 `src/internal/dict/manifest_test.go` 的 `TestBaseURL`，确保输入 `0.2.0` 和 `v0.2.0` 均生成 `https://github.com/haoze-evolluling/AgentToCN/releases/download/0.2.0`，保留自定义地址。同步修改 `src/mygo.json` 的 `version`、`src/app.go` 的 `appVersion` 与 `appVersionLabel`、`src/ui_view_test.go` 的 `TestDashboardView` 版本断言和 `README.md` 的版本示例与默认下载路径。仅传 `-Version` 无法同步全部版本信息。
-2. **重新构建与核验**。在 `src/` 下选择本次专用的空输出目录，运行下方命令。检查 x64 PE 版本、`-help`、内嵌清单及目标地址。用 `src/patches.zip` 的 ZIP 注释读取 `BaseURL` 和 `Packs`，逐个匹配文件名、字节数和 SHA-256，并核对同一清单已嵌入 EXE。完成相关 Git 提交后从最终发布提交再生成或确认正式产物。检查工作区，避免混入无关修改。
-
-   ```powershell
-   .\build.ps1 -Platform windows/amd64 -Out out/release-0.2.0
-   go test -count=1 ./...
-   $env:AGENTTOCN_BUILD_DICTIONARIES = (Resolve-Path 'out/release-0.2.0/dictionaries').Path
-   go test -count=1 '-tags=packed,mygo_nowebview,mygo_noinspector,mygo_nodownload' ./...
-   go vet pack_patches.go patches.go
-   go mod tidy -diff
-   ```
-
-   上述测试环境变量只用于当前测试进程，完成后恢复原值。构建会临时设置并恢复该变量。每条命令均须确认成功。正式 EXE 位于 `src/out/release-0.2.0/windows-amd64/AgentToCN-v0.2.0.exe`。词典在 `src/out/release-0.2.0/dictionaries/`，按清单只选 `AgentToCN-antigravity-`、`AgentToCN-capy-`、`AgentToCN-claude-code-`、`AgentToCN-claude-desktop-` 开头且带对应完整 SHA-256 的四个 ZIP。
-
-3. **正式发布并回验**。用户已明确要求发布 0.2.0 和产物，本轮按“先写 handoff”停在交接。接手继续发布时，确认待推送提交均相关且远端没有冲突，推送当前 `main` 和指向已验证发布提交的 `0.2.0` 标签。按第一节格式用 GitHub CLI 创建草稿并上传五件附件，确认完整后转正式版并设为 Latest。若已存在同名标签或 Release，先核对提交及附件，不覆盖未知内容。通过 `gh release view 0.2.0` 和公开下载链接核对五件附件，重新下载并核对 SHA-256。在隔离用户配置、无预置 ZIP、空词典缓存的环境运行实际 x64 EXE，对模拟 Claude Code npm 核心文件执行首次安装、缓存命中和还原。最后向用户报告正式发布链接、附件、提交、验证结果和未验证项。
+1. 在原工作区先执行 `git status --short --branch`，再执行 `git diff -- README.md src/app.go src/mygo.json src/ui_view_test.go src/internal/dict/manifest.go src/internal/dict/manifest_test.go`。确认上述 6 个文件的改动仍在，避免覆盖或重复修改。
+2. 核对用户对上游逻辑的最新要求。既有 Claude Desktop 流程涉及第三方程序签名验证和资源完整性检查，本轮没有更改这些行为。用户要求保留原实现。有关发布范围与签名验证的分歧仍未解决，接手时先说明边界，不要自行移除、替换或调整上游实现。
+3. 用户本轮最后要求仅交接。后续先明确允许继续的范围，再决定如何处理这 6 个文件和未完成的验收。当前没有可标为已验证的发布提交或产物。
 
 ## 5. 关键约束与已排雷结论
 
-- 根目录 `AGENTS.md` 要求直接在当前分支工作，禁止 worktree，单个代码文件最多 1000 行，完成后仅提交相关改动，使用中文 Conventional Commits。禁止泄露凭据、私人路径和保密信息。
-- 标签为 `0.2.0`，标题、正文和 EXE 文件名中的版本带 v。必须用同一次正式构建的 EXE 和词典包。不得重命名 ZIP 或仅修改旧版 EXE 文件名。不要上传 `patches.zip`、`icon.png`、`.mygo-files`、调试或本机测试产物。
-- 发布构建使用 `build.ps1`。保留 HTTPS、摘要验证、缓存及离线包支持。缓存路径为 `%LOCALAPPDATA%\AgentToCN\dictionaries\`。测试时隔离 `LOCALAPPDATA`、`APPDATA`、`USERPROFILE`、`CLAUDE_CONFIG_DIR`，不要关闭用户真实应用或改动其配置。
-- 上一轮完整体积对比和功能记录可用 `git show d8ba245:HANDOFF.md` 查看。GitHub 上已发布的 0.1.0 附件大小与本地复建基线不同，对外说明时注明比较对象。
+- 按根目录 `AGENTS.md` 在当前分支工作，不使用 worktree。代码文件不超过 1000 行，只提交已完成且相关的修改，提交信息使用中文 Conventional Commits。
+- 用户已明确要求保留既有上游逻辑。此前关于修改签名验证相关行为的讨论已被用户后续要求取代。本次交接不代表授权公开发布。
+- 版本标签不带 `v`，标题、正文与 EXE 文件名中的版本带 `v`。单独传入 `-Version` 无法同步界面版本。
+- 保护真实用户环境。功能测试需隔离 `LOCALAPPDATA`、`APPDATA`、`USERPROFILE` 和 `CLAUDE_CONFIG_DIR`，不关闭真实应用，不写入用户配置。不要记录凭据、个人路径或其他敏感信息。
+- 更早的体积对比与历史验证见 `d8ba245` 的 `HANDOFF.md`。该记录仅供对照，旧输出目录及其中的 0.1.0 文件均保留原状。
