@@ -9,6 +9,7 @@
 /src/out/
 /src/.mygo/
 /src/mygo_windows_*.syso
+/src/patches.zip
 
 # 通用构建输出目录
 /bin/

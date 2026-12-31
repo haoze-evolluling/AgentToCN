@@ -4,7 +4,7 @@
     构建 AgentToCN Windows 桌面应用。
 
 .DESCRIPTION
-    依次组装 preload 脚本、运行测试与原生 UI 检查，然后调用 go tool mygo 生成
+    依次组装 preload 脚本、压缩发布资源、运行测试与原生 UI 检查，然后调用 go tool mygo 生成
     out\<platform>\AgentToCN-v<version>.exe。默认跳过 NSIS 安装包，保持便携版输出。
 
 .PARAMETER SkipTests
@@ -78,6 +78,7 @@ if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
 }
 
 $node = Get-Command node -ErrorAction SilentlyContinue
+$originalGoFlags = $env:GOFLAGS
 
 Push-Location $projectDir
 try {
@@ -91,6 +92,21 @@ try {
         }
         else {
             throw '未找到 Node.js，且 patches/preload.js 不存在，无法继续构建。'
+        }
+    }
+
+    if (-not $DebugBuild) {
+        Write-Step '压缩内嵌汉化资源'
+        Invoke-Native 'go' @('run', 'pack_patches.go', 'patches.go')
+
+        # 测试、检查与发布使用同一份资源和原生 UI 构建标签，保留已有标签。
+        $goFlags = go env GOFLAGS
+        $tags = 'packed,mygo_nowebview'
+        if ($goFlags -match '(?<!\S)--?tags=') {
+            $env:GOFLAGS = $goFlags -replace '(?<!\S)--?tags=', "-tags=$tags,"
+        }
+        else {
+            $env:GOFLAGS = "$goFlags -tags=$tags".Trim()
         }
     }
 
@@ -164,11 +180,12 @@ try {
     }
     $sizeMB = [math]::Round((Get-Item -LiteralPath $exePath).Length / 1MB, 2)
     Write-Host ''
-    Write-Host "构建成功: $exePath ($sizeMB MB)" -ForegroundColor Green
+    Write-Host "构建成功: $exePath ($sizeMB MiB)" -ForegroundColor Green
     if ($Installer) {
         Write-Host "安装包输出目录: $outDir" -ForegroundColor Green
     }
 }
 finally {
+    $env:GOFLAGS = $originalGoFlags
     Pop-Location
 }

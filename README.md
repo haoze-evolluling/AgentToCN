@@ -93,7 +93,7 @@ CLI 界面补丁按核心文件类型执行：npm 版 `cli.js` 首次改写前�
 ### 技术栈
 
 - 语言与 UI：Go 1.27.3 + MyGo `v1.0.0-beta.13` 原生 UI，Material Design 3 主题，Mica 云母窗口背景，自定义标题栏与系统窗口控制按钮。
-- 资源与 ASAR：通过 `//go:embed all:patches` 将汉化脚本、词库与插件内嵌进可执行文件；`internal/asar` 实现 ASAR 解包与封装，支持 unpacked 文件解耦与 SHA-256 完整性块。
+- 资源与 ASAR：发布版将汉化脚本、词库与插件按文件用 Zstandard 压缩，作为 ZIP 嵌入 EXE。补丁引擎通过 `fs.FS` 按需读取，无需外置资源包。开发版直接嵌入 `patches/`。ASAR 解包与封装由 `internal/asar` 实现，支持 unpacked 文件解耦与 SHA-256 完整性块。
 - 补丁引擎：`internal/patcher` 按目标应用分发，包含路径探测、进程检测与关闭、备份管理、缓存清理、ASAR 外科手术式修补、Claude Desktop 前端与二进制修补、Claude Code 插件与 CLI 翻译引擎。
 - 前端脚本：Node.js 脚本用于组装 Antigravity preload 引擎、运行引擎测试与维护词典。
 
@@ -125,7 +125,7 @@ src/
 
 ### 构建
 
-构建脚本位于 `src/`，默认执行完整流程：组装 `preload.js` → Go 单元测试 → `mygo vet` → 汉化引擎测试 → `go tool mygo build -skip-installer`。
+构建脚本位于 `src/`，默认依次组装 `preload.js`、压缩汉化资源、运行 Go 测试与 `mygo vet`、运行汉化引擎测试，最后调用 MyGo 构建便携版。发布构建使用 `packed` 和 `mygo_nowebview` 标签，内嵌压缩包并省去原生界面用不到的 WebView2 加载器。每次发布都会重新生成 `src/patches.zip`，无需提交或随程序分发。
 
 ```powershell
 cd src
@@ -137,25 +137,31 @@ cd src
 参数：
 
 - `-SkipPreload` / `-SkipTests`：跳过 preload 组装，或跳过 Go 测试、`mygo vet` 与汉化引擎测试。
-- `-Installer` / `-DebugBuild`：同时生成 NSIS 安装包（需要 `makensis`，缺失时 MyGo 会尝试下载），或使用 MyGo 调试构建。
+- `-Installer` / `-DebugBuild`：同时生成 NSIS 安装包（需要 `makensis`，缺失时 MyGo 会尝试下载），或使用保留开发特性、直接内嵌原始资源的 MyGo 调试构建。
 - `-Platform windows/amd64` 或 `windows/arm64`：指定目标平台，默认 `windows/amd64`。
 - `-Version <version>` / `-Out <dir>`：覆盖本次构建版本号或输出目录（相对路径以 `src` 为基准，默认使用 `mygo.json` 的 `out`）。
 
 默认输出为 `src/out/windows-amd64/AgentToCN-v<version>.exe`（例如 `AgentToCN-v0.1.0.exe`，同时复制 `icon.png` 等资源）。使用 `-Installer` 时安装包输出到同一目录。构建默认输出目录时若检测到 `AgentToCN` 正在运行会提前报错，避免输出目录被占用；可使用 `-Out` 输出到其他目录。
 
-手动构建等价命令：
+在没有自定义 `GOFLAGS` 的 PowerShell 中，可手动执行以下发布步骤：
 
 ```powershell
 cd src
 node scripts/build_preload.js
-go test ./...
-go tool mygo vet
-node scripts/test_engine.js
-node scripts/test_capy_engine.js
-go tool mygo build -skip-installer
+go run pack_patches.go patches.go
+try {
+    $env:GOFLAGS = '-tags=packed,mygo_nowebview'
+    go test ./...
+    go tool mygo vet
+    node scripts/test_engine.js
+    node scripts/test_capy_engine.js
+    go tool mygo build -skip-installer
+} finally {
+    Remove-Item Env:GOFLAGS
+}
 ```
 
-手动执行 `go tool mygo build` 只会生成 `AgentToCN.exe`；使用 `build.ps1` 构建时会按 `mygo.json` 的 `version`（或 `-Version` 覆盖值）自动重命名为 `AgentToCN-v<version>.exe`。版本号需要同步修改 `src/mygo.json` 的 `version` 与 `src/app.go` 中的 `appVersion`、`appVersionLabel`。
+手动构建生成 `AgentToCN.exe`。未设置上述构建标签时，`go build`、`go test` 和 `go tool mygo build` 均可直接使用原始资源。使用 `build.ps1` 构建时会按 `mygo.json` 的 `version`（或 `-Version` 覆盖值）自动重命名为 `AgentToCN-v<version>.exe`。版本号需要同步修改 `src/mygo.json` 的 `version` 与 `src/app.go` 中的 `appVersion`、`appVersionLabel`。
 
 ### 测试
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -10,9 +9,6 @@ import (
 	"agenttocn/internal/patcher"
 	"github.com/egoist/mygo"
 )
-
-//go:embed all:patches
-var embeddedPatches embed.FS
 
 func main() {
 	applyFlag := flag.Bool("apply", false, "安装汉化补丁")
@@ -39,9 +35,10 @@ func main() {
 		targetAsar = patcher.FindAppAsarFor(target)
 	}
 
-	patchesSubFS, _ := fs.Sub(embeddedPatches, "patches")
-	if patchesSubFS == nil {
-		patchesSubFS = embeddedPatches
+	patchesFS, err := patchFiles()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[错误] 打开内嵌汉化资源失败: %v\n", err)
+		os.Exit(1)
 	}
 
 	// CLI Mode
@@ -62,7 +59,7 @@ func main() {
 
 		if *applyFlag {
 			fmt.Printf("================================================\n   AgentToCN — 正在安装 %s 汉化补丁\n================================================\n目标应用: %s\n目标路径: %s\n\n", displayName, displayName, targetAsar)
-			if err := patcher.ApplyPatchFor(target, targetAsar, patchesSubFS, func(msg string) { fmt.Println(msg) }, opts); err != nil {
+			if err := patcher.ApplyPatchFor(target, targetAsar, patchesFS, func(msg string) { fmt.Println(msg) }, opts); err != nil {
 				fmt.Fprintf(os.Stderr, "\n[错误] 汉化失败: %v\n", err)
 				os.Exit(1)
 			}
@@ -87,7 +84,7 @@ func main() {
 		return
 	}
 
-	runGUI(patchesSubFS)
+	runGUI(patchesFS)
 }
 
 func runGUI(patchesFS fs.FS) {
