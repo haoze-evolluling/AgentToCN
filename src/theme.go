@@ -91,7 +91,9 @@ var (
 	panelSpring  = ui.Animation{Spring: ui.SpringOptions{Stiffness: 650, Damping: 38}, Oklab: true}
 	stableSpring = ui.Animation{Spring: ui.SpringOptions{Stiffness: 900, Damping: 60}}
 
-	buttonTransition  = &ui.Transition{Animation: pressSpring}
+	buttonTransition = &ui.Transition{Animation: pressSpring}
+	// 选中或加载时前景与背景会对调，两者同时渐变会让文字短暂消失。
+	shapeTransition   = &ui.Transition{Animation: pressSpring, Pose: true, Radius: true, Shadow: true}
 	cardTransition    = &ui.Transition{Animation: panelSpring}
 	sidebarTransition = &ui.Transition{Animation: stableSpring, Width: true}
 	pageTransition    = &ui.Transition{Animation: panelSpring, Opacity: true, Pose: true}

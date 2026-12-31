@@ -529,7 +529,7 @@ func TestScreenshots(t *testing.T) {
 	tt7 := ui.NewTester(g.view, 900, 600)
 	save("dashboard-narrow.png", tt7)
 
-	// 浅色 · 已汉化（用于 README 应用预览）
+	// 浅色 · 已汉化
 	h := newTestApp()
 	h.themeMode.Set("light")
 	tt8 := ui.NewTester(h.view, 1000, 680)
@@ -540,4 +540,13 @@ func TestScreenshots(t *testing.T) {
 	save("dashboard-light-ready.png", ui.NewTester(h.view, 1000, 680))
 	h.isLoading.Set(true)
 	save("dashboard-light-busy.png", ui.NewTester(h.view, 1000, 680))
+
+	// README 使用同一状态的两种外观，直接按 150% 栅格化文字和图标。
+	for _, mode := range []string{"light", "dark"} {
+		preview := newTestApp()
+		preview.themeMode.Set(mode)
+		tt := ui.NewTester(preview.view, 1000, 680)
+		tt.SetScale(1.5)
+		save("dashboard-"+mode+"-150.png", tt)
+	}
 }

@@ -34,7 +34,10 @@ AgentToCN 是一个面向 Windows 的简体中文汉化工具，为 Google Antig
 
 ### 图形界面
 
-![AgentToCN 汉化工作台，展示已汉化状态、更新入口、原版备份和运行日志](docs/app-preview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/app-preview-dark.png">
+  <img src="docs/app-preview.png" width="1000" alt="AgentToCN 汉化工作台，展示已汉化状态、更新入口、原版备份和运行日志">
+</picture>
 
 直接运行 `AgentToCN.exe`，程序启动后会自动探测当前目标的核心文件并展示汉化状态、核心文件路径与运行状态。
 
@@ -203,7 +206,7 @@ node scripts/test_capy_engine.js    # Capy 汉化引擎与主进程补丁测试�
 go tool mygo vet                    # Go vet 与原生 UI 检查
 ```
 
-设置环境变量 `SCREENSHOT_DIR` 后运行 `go test -run TestScreenshots .`，可将各主题与状态下的界面截图输出到指定目录。
+设置环境变量 `SCREENSHOT_DIR` 后运行 `go test -count=1 -run TestScreenshots .`，可将各主题与状态下的界面截图输出到指定目录。其中 `dashboard-light-150.png` 和 `dashboard-dark-150.png` 是按 150% 缩放渲染的 README 预览图。
 
 ### 开发脚本
 

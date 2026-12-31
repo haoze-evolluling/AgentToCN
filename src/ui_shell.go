@@ -180,7 +180,7 @@ func (a *app) navItem(id, label, tip string, icon *ui.SVG, narrow *ui.Memo[bool]
 			s.Pressed(s.Scale(0.965), s.Radius(12)),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Cursor(s.CursorPointer), s.NoShrink(true),
-			ui.Animate(buttonTransition),
+			ui.Animate(shapeTransition),
 			s.Dynamic(func() s.Attr {
 				if narrow.Get() {
 					return s.Of(s.Justify(s.Center), s.Padding(0))

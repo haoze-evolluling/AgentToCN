@@ -165,6 +165,10 @@ func mdButton(variant string, label any, icon *ui.SVG, iconSize float32, onClick
 		variantAttrs = s.Hover(elevation1)
 	}
 
+	transition := buttonTransition
+	if loadingFn != nil {
+		transition = shapeTransition
+	}
 	attrs := []s.Attr{
 		s.Height(40), s.Padding(0, padX), s.Radius(20),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Gap(8),
@@ -175,7 +179,7 @@ func mdButton(variant string, label any, icon *ui.SVG, iconSize float32, onClick
 		s.Hover(s.Background(hoverBg)),
 		s.Pressed(s.Background(pressedBg), s.Scale(0.965), s.Radius(10)),
 		s.Disabled(s.Background(disabledBg), s.TextColor(cDisabledContent)),
-		ui.Animate(buttonTransition),
+		ui.Animate(transition),
 	}
 	if loadingFn != nil {
 		attrs = append(attrs, s.When(loadingFn, s.Disabled(s.Background(cPanel), s.TextColor(cPrimary))))

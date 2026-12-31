@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -200,5 +201,158 @@ func TestButtonSpring(t *testing.T) {
 			t.Errorf("button did not settle: %v, clicked=%v", end, clicked)
 		}
 		tt.Close()
+	}
+}
+
+func TestNarrowNavigationSpring(t *testing.T) {
+	for _, reduced := range []bool{false, true} {
+		a := newTestApp()
+		tt := ui.NewTesterWith(a.view, 900, 600, ui.TesterOptions{ReduceMotion: reduced})
+		tt.SetScale(1.5)
+		tt.Advance(time.Second)
+		nav, ok := tt.Find("设置")
+		if !ok {
+			t.Fatal("settings button missing")
+		}
+		tt.PressButton(nav.Center(), 0, 1)
+		pressed, _ := tt.Find("设置")
+		tt.Advance(350 * time.Millisecond)
+		held, _ := tt.Find("设置")
+		if held.W >= nav.W || (pressed.W == held.W) != reduced {
+			t.Errorf("reduced=%v: navigation widths %.2f -> %.2f -> %.2f", reduced, nav.W, pressed.W, held.W)
+		}
+		tt.ReleaseButton(nav.Center(), 0)
+		enter, ok := tt.Find("外观主题")
+		if !ok {
+			t.Fatal("settings page missing")
+		}
+		tt.MoveTo(ui.Point{X: 80, Y: 60})
+		tt.Advance(160 * time.Millisecond)
+		peak, _ := tt.Find("外观主题")
+		tt.Advance(600 * time.Millisecond)
+		end, _ := tt.Find("外观主题")
+		if reduced {
+			if enter.Y != end.Y || peak.Y != end.Y {
+				t.Errorf("reduced motion moved page: %v -> %v -> %v", enter.Y, peak.Y, end.Y)
+			}
+		} else if !(enter.Y > end.Y && peak.Y < end.Y && end.Y-peak.Y < 1) {
+			t.Errorf("expected page spring: %v -> %v -> %v", enter.Y, peak.Y, end.Y)
+		}
+		if settled, _ := tt.Find("设置"); settled != nav || tt.Animating() {
+			t.Errorf("navigation did not settle: %v", settled)
+		}
+		tt.Close()
+	}
+}
+
+// 颜色反转时逐帧检查文字。只看动画两端会漏掉字色与底色在中途趋同的情况。
+func TestActionTransitionContrast(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := newTestApp()
+		tt := ui.NewTester(a.view, 1000, 680)
+		tt.SetDark(dark)
+		tt.Advance(time.Second)
+		check := func(names ...string) {
+			t.Helper()
+			for frame := 0; frame < 6; frame++ {
+				tt.Frame()
+				img := tt.Image()
+				for _, name := range names {
+					r, ok := tt.Find(name)
+					if !ok {
+						t.Fatalf("missing %s", name)
+					}
+					// 从上方留白取底色，在文字内部找实心笔画，避开图标、圆角和抗锯齿边缘。
+					bg := img.RGBAAt(int(r.Center().X), int(r.Y)+6)
+					left := r.X + 0.85*r.H
+					if name == "处理中" || name == "更新汉化" {
+						left = r.Center().X
+					}
+					var ratio float64
+					for y := int(r.Center().Y) - 8; y <= int(r.Center().Y)+8; y++ {
+						for x := int(left); x < int(r.X+r.W-r.H/2); x++ {
+							fg := img.RGBAAt(x, y)
+							if fg != bg {
+								ratio = max(ratio, contrastRatio(s.RGB(fg.R, fg.G, fg.B), s.RGB(bg.R, bg.G, bg.B)))
+							}
+						}
+					}
+					if ratio < 4.5 {
+						t.Errorf("dark=%v %s frame %d: text contrast %.2f, want >= 4.5", dark, name, frame, ratio)
+					}
+				}
+			}
+			tt.Advance(500 * time.Millisecond)
+		}
+		a.isLoading.Set(true)
+		check("处理中")
+		a.isLoading.Set(false)
+		check("更新汉化")
+		for _, nav := range []string{"设置", "汉化"} {
+			if err := tt.Click(nav); err != nil {
+				t.Fatal(err)
+			}
+			check("汉化", "设置")
+		}
+		tt.Close()
+	}
+}
+
+func TestDashboardDPI(t *testing.T) {
+	for _, size := range [][2]float32{{900, 600}, {980, 600}, {1000, 680}} {
+		w, h := size[0], size[1]
+		t.Run(fmt.Sprintf("%gx%g", w, h), func(t *testing.T) {
+			a := newTestApp()
+			a.target.Set("claude-desktop")
+			a.asarPath.Set("D:/" + strings.Repeat("中文安装目录/", 16) + "resources/app.asar")
+			tt := ui.NewTester(a.view, w, h)
+			defer tt.Close()
+			font := ui.Font{Family: displayFont, Size: 36, Weight: 700}
+			if w < 980 {
+				font.Size = 32
+			}
+			var titleWidth float32
+			for _, g := range ui.Shape(a.targetDisplay(), font) {
+				titleWidth += g.Advance
+			}
+			for _, scale := range []float32{1, 1.25, 1.5} {
+				tt.SetScale(scale)
+				for _, dark := range []bool{false, true} {
+					tt.SetDark(dark)
+					tt.Advance(500 * time.Millisecond)
+					img := tt.Image()
+					if img.Bounds().Dx() != int(w*scale) || img.Bounds().Dy() != int(h*scale) {
+						t.Fatalf("scale %g: unexpected output size %v", scale, img.Bounds())
+					}
+					title, ok := tt.AccessByRole(ui.RoleText, a.targetDisplay())
+					button, found := tt.Find("更新汉化")
+					if !ok || !found || title.Bounds.W < titleWidth || title.Bounds.X+title.Bounds.W > button.X {
+						t.Errorf("scale %g: title %v needs %.1f DIP before %v", scale, title.Bounds, titleWidth, button)
+					}
+					path, ok := tt.Find(a.pathDirectory())
+					copyBtn, found := tt.Find("复制完整路径")
+					if !ok || !found || path.W <= 0 || path.H > 20 || path.X+path.W > copyBtn.X {
+						t.Errorf("scale %g: path %v should fit one line before %v", scale, path, copyBtn)
+					}
+					target, ok := tt.AccessByRole(ui.RoleRadio, a.targetDisplay())
+					if !ok || !target.Checked || target.Offscreen {
+						t.Errorf("scale %g: selected target missing", scale)
+					}
+					for _, item := range []struct {
+						box ui.Rect
+						bg  s.Color
+					}{{target.Bounds, cPrimaryContainer}, {button, cPrimary}} {
+						p := img.RGBAAt(int(item.box.Center().X*scale), int((item.box.Y+6)*scale))
+						want := appTheme(dark).Resolve(item.bg)
+						if s.RGB(p.R, p.G, p.B) != want {
+							t.Errorf("scale %g dark=%v: background %v, want %v", scale, dark, p, want)
+						}
+					}
+				}
+			}
+			if err := tt.Click("复制完整路径"); err != nil || tt.Clipboard() != a.asarPath.Peek() {
+				t.Errorf("copy truncated path: %v", err)
+			}
+		})
 	}
 }
