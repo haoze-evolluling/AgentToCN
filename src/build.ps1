@@ -28,6 +28,9 @@
 .PARAMETER Out
     覆盖 mygo.json 中的输出目录（相对路径以 src 为基准）。默认使用 mygo.json 的 out。
 
+.PARAMETER DictionaryBaseUrl
+    覆盖词典下载目录，默认使用当前版本的 GitHub Releases。
+
 .EXAMPLE
     .\build.ps1
 
@@ -46,7 +49,8 @@ param(
     [ValidateSet('windows/amd64', 'windows/arm64')]
     [string]$Platform = 'windows/amd64',
     [string]$Version = '',
-    [string]$Out = ''
+    [string]$Out = '',
+    [string]$DictionaryBaseUrl = ''
 )
 
 Set-StrictMode -Version Latest
@@ -79,9 +83,26 @@ if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 $originalGoFlags = $env:GOFLAGS
+$originalDictionaries = $env:AGENTTOCN_BUILD_DICTIONARIES
 
 Push-Location $projectDir
 try {
+    $outRoot = if ($Out) { $Out } else { 'out' }
+    if (-not [System.IO.Path]::IsPathRooted($outRoot)) {
+        $outRoot = Join-Path $projectDir $outRoot
+    }
+    $versionText = if ($Version) {
+        $Version
+    }
+    else {
+        $mygoConfig = Get-Content -LiteralPath (Join-Path $projectDir 'mygo.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $mygoConfig.version
+    }
+    $versionText = ("$versionText").Trim() -replace '^v', ''
+    if (-not $versionText) {
+        throw '无法确定构建版本号，请检查 mygo.json 的 version 或 -Version 参数。'
+    }
+
     if (-not $SkipPreload) {
         Write-Step '组装 patches/preload.js'
         if ($node) {
@@ -96,8 +117,13 @@ try {
     }
 
     if (-not $DebugBuild) {
-        Write-Step '压缩内嵌汉化资源'
-        Invoke-Native 'go' @('run', 'pack_patches.go', 'patches.go')
+        Write-Step '压缩内嵌汉化资源并生成独立词典包'
+        $env:AGENTTOCN_BUILD_DICTIONARIES = Join-Path $outRoot 'dictionaries'
+        $packArgs = @('run', 'pack_patches.go', 'patches.go', '-version', $versionText, '-out', $env:AGENTTOCN_BUILD_DICTIONARIES)
+        if ($DictionaryBaseUrl) {
+            $packArgs += @('-base-url', $DictionaryBaseUrl)
+        }
+        Invoke-Native 'go' $packArgs
 
         # 测试、检查与发布使用同一份资源和原生 UI 构建标签，保留已有标签。
         $goFlags = go env GOFLAGS
@@ -138,10 +164,6 @@ try {
     if ($Version) {
         $buildArgs += @('-version', $Version)
     }
-    $outRoot = if ($Out) { $Out } else { 'out' }
-    if (-not [System.IO.Path]::IsPathRooted($outRoot)) {
-        $outRoot = Join-Path $projectDir $outRoot
-    }
     if ($Out) {
         $buildArgs += @('-o', $Out)
     }
@@ -156,17 +178,6 @@ try {
     $builtExePath = Join-Path $outDir 'AgentToCN.exe'
     if (-not (Test-Path -LiteralPath $builtExePath)) {
         throw "构建完成但未找到输出文件: $builtExePath"
-    }
-    $versionText = if ($Version) {
-        $Version
-    }
-    else {
-        $mygoConfig = Get-Content -LiteralPath (Join-Path $projectDir 'mygo.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        $mygoConfig.version
-    }
-    $versionText = ("$versionText").Trim() -replace '^v', ''
-    if (-not $versionText) {
-        throw '无法确定构建版本号，请检查 mygo.json 的 version 或 -Version 参数。'
     }
     $exeName = "AgentToCN-v$versionText.exe"
     $exePath = Join-Path $outDir $exeName
@@ -187,5 +198,6 @@ try {
 }
 finally {
     $env:GOFLAGS = $originalGoFlags
+    $env:AGENTTOCN_BUILD_DICTIONARIES = $originalDictionaries
     Pop-Location
 }

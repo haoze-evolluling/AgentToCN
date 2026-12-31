@@ -14,11 +14,14 @@ func TestCapyZhScriptContainsDictionary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to get abs path for patches: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(patchesDir, "capy", "capy-zh.js"))
+	data, main, err := capyScripts(os.DirFS(patchesDir))
 	if err != nil {
 		t.Fatalf("Failed to read capy/capy-zh.js: %v", err)
 	}
 	content := string(data)
+	if strings.Contains(content+string(main), "/*__CAPY_") || !strings.Contains(string(main), `"File": "文件"`) {
+		t.Fatal("Capy 词典没有完整注入")
+	}
 	for _, want := range []string{
 		"var DICT = {",
 		"var RULES = [",

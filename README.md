@@ -22,6 +22,16 @@ AgentToCN 是一个面向 Windows 的简体中文汉化工具，为 Google Antig
 
 ## 使用方法
 
+### 词典下载与离线使用
+
+发布版按目标应用分别提供四个中文词典包。仅在安装或更新汉化时获取当前目标的词典。程序启动、状态检测、帮助、还原、清理应用缓存及启动目标应用均无需下载词典。
+
+1. 先校验 `%LOCALAPPDATA%\AgentToCN\dictionaries\<目标>.zip`。每个目标保留一份压缩缓存，词典内容未变时，升级 EXE 后也能离线复用。
+2. 缓存缺失或不匹配时，查找 EXE 同目录中的 `AgentToCN-<目标>-<SHA256>.zip`。离线使用时，从与 EXE 配套的 Release 或构建输出中复制所需 ZIP，保留完整文件名，无需解压。
+3. 本地没有可用词典时，通过 Windows WinHTTP 从发布地址下载。程序根据内嵌的字节数和 SHA-256 校验所有来源，只将验证通过的数据写入同目录临时文件，再原子替换旧缓存。缓存无法写入时，本次安装可继续使用已校验的数据。
+
+若断网且缺少有效的本地词典，安装会在关闭目标进程、申请写权限、备份或修改文件之前中止。日志会提示所需的文件名。界面和命令行的“清理缓存”仅清理目标应用的临时数据。需要释放词典占用时，可单独删除上述目录中对应的 ZIP，下次安装时会重新获取。
+
 ### 图形界面
 
 直接运行 `AgentToCN.exe`，程序启动后会自动探测当前目标的核心文件并展示汉化状态、核心文件路径与运行状态。
@@ -66,13 +76,13 @@ AgentToCN.exe -help                           # 显示帮助信息
 
 ### Antigravity
 
-安装时校验 `app.asar` 与进程状态，必要时创建 `app.asar.backup`；解包 `app.asar`（`internal/asar`，保留 unpacked 文件与清单），将内嵌 `patches/preload.js` 与 `patches/locales/zh-CN/*.json` 合并后注入 `dist/preload.js` 与 `dist/ideInstall/wizardPreload.js`，并修补 `dist/menu.js`、`tray.js`、`ipcHandlers.js`、`provisionSplash.js`、`wsl.js`、`main.js`、`updater.js`、`ideInstall/wizardHtml.js` 等文件，覆盖原生菜单、托盘、右键菜单、系统弹窗与 IDE 安装向导；最后重新封装 `app.asar`（保留 unpacked 解耦与 SHA-256 完整性块）并写回。缺失文件或未匹配文本会被跳过，替换幂等；`dist/preload.js` 注入失败会中止安装。
+安装时校验 `app.asar` 与进程状态，必要时创建 `app.asar.backup`；解包 `app.asar`（`internal/asar`，保留 unpacked 文件与清单），将内嵌 `patches/preload.js` 与词典包中的 `locales/zh-CN/*.json` 合并后注入 `dist/preload.js` 与 `dist/ideInstall/wizardPreload.js`，并修补 `dist/menu.js`、`tray.js`、`ipcHandlers.js`、`provisionSplash.js`、`wsl.js`、`main.js`、`updater.js`、`ideInstall/wizardHtml.js` 等文件，覆盖原生菜单、托盘、右键菜单、系统弹窗与 IDE 安装向导；最后重新封装 `app.asar`（保留 unpacked 解耦与 SHA-256 完整性块）并写回。缺失文件或未匹配文本会被跳过，替换幂等；`dist/preload.js` 注入失败会中止安装。
 
 Web UI 引擎按 DOM 上下文分三级处理（`TRUSTED` / `STRICT` / `SKIP`）：明确的 UI 控件完整翻译，未知区域仅允许词典精确匹配与强锚定系统规则，AI 输出、思考链、代码、终端与输入框跳过；支持文本节点、常见属性、Shadow DOM、`MutationObserver`、`attachShadow` 挂钩、SPA 路由监听与渐进挂载兜底。还原时校验备份未被汉化并复制回 `app.asar`；启动时在 `resources` 上一级目录定位 `Antigravity.exe`（兼容小写）。
 
 ### Capy
 
-安装时校验 `app.asar`、`resources/renderer/_shell.html` 与内嵌补丁文件，必要时创建 `app.asar.backup`；解包 `app.asar`，清理旧版 `out/preload/index.cjs` 中的 preload 引擎，向 `out/main/main.js` 注入主进程补丁（包装 `Menu.buildFromTemplate` 与 `dialog` 弹窗方法，翻译原生菜单、托盘与系统弹窗）后重新封装写回；将 `capy-zh.js` 部署到 `resources/renderer/capy-zh/capy-zh.js`，备份 `_shell.html` 后注入脚本标签；备份并修补 `resources/renderer/assets/index-*.js` 以支持中文设置搜索。
+安装时校验 `app.asar`、`resources/renderer/_shell.html`，再将独立词典中的界面词条、动态规则和原生菜单文案填入两个内嵌脚本模板，必要时创建 `app.asar.backup`；解包 `app.asar`，清理旧版 `out/preload/index.cjs` 中的 preload 引擎，向 `out/main/main.js` 注入主进程补丁（包装 `Menu.buildFromTemplate` 与 `dialog` 弹窗方法，翻译原生菜单、托盘与系统弹窗）后重新封装写回；将 `capy-zh.js` 部署到 `resources/renderer/capy-zh/capy-zh.js`，备份 `_shell.html` 后注入脚本标签；备份并修补 `resources/renderer/assets/index-*.js` 以支持中文设置搜索。
 
 Web UI 汉化由 capy-zh 运行时脚本完成，包含 8553 条词条与 138 条动态规则；脚本跳过代码块、终端、编辑器、输入框与消息正文容器（如 `code`、`pre`、`textarea`、`input`、`contenteditable`、`.xterm`、`.cm-editor`、`.monaco-editor`、`bubble-body`、`user-message`、`captain-message`），仅翻译界面文案与常见属性。还原时校验 `app.asar.backup` 并恢复 `app.asar`，同时从 `_shell.html.backup` 与 `index-*.js.backup` 还原渲染层并移除 `capy-zh` 目录；仅安装渲染层补丁时也可单独还原。启动时定位应用目录下的 `Capy.exe`（兼容小写）。
 
@@ -93,7 +103,7 @@ CLI 界面补丁按核心文件类型执行：npm 版 `cli.js` 首次改写前�
 ### 技术栈
 
 - 语言与 UI：Go 1.27.3 + MyGo `v1.0.0-beta.13` 原生 UI，Material Design 3 主题，Mica 云母窗口背景，自定义标题栏与系统窗口控制按钮。
-- 资源与 ASAR：发布版将汉化脚本、词库与插件按文件用 Zstandard 压缩，作为 ZIP 嵌入 EXE。补丁引擎通过 `fs.FS` 按需读取，无需外置资源包。开发版直接嵌入 `patches/`。ASAR 解包与封装由 `internal/asar` 实现，支持 unpacked 文件解耦与 SHA-256 完整性块。
+- 资源与 ASAR：发布版将脚本、插件、配置和许可压缩后嵌入 EXE，19 份词典 JSON 按目标生成四个独立的 ZIP。内嵌包与词典包均采用 Zstandard 逐文件压缩。安装时合并内嵌包与当前目标词典包的文件索引，补丁引擎通过 `fs.FS` 按需解压读取。开发版直接嵌入 `patches/`。ASAR 解包与封装由 `internal/asar` 实现，支持 unpacked 文件解耦与 SHA-256 完整性块。
 - 补丁引擎：`internal/patcher` 按目标应用分发，包含路径探测、进程检测与关闭、备份管理、缓存清理、ASAR 外科手术式修补、Claude Desktop 前端与二进制修补、Claude Code 插件与 CLI 翻译引擎。
 - 前端脚本：Node.js 脚本用于组装 Antigravity preload 引擎、运行引擎测试与维护词典。
 
@@ -104,9 +114,10 @@ src/
 ├── main.go / app.go / theme.go       入口、状态管理、主题与持久化
 ├── ui_*.go / icons.go                原生 UI 页面、组件与图标
 ├── ui_view_test.go                   原生 UI 视图测试与截图生成
+├── internal/dict/                    词典清单、WinHTTP 下载与缓存校验
 ├── internal/asar/                    ASAR 解包/封装
 ├── internal/patcher/                 补丁流程、目标分发与各目标实现
-├── patches/                          内嵌汉化资源（preload、词典、各目标脚本与插件）
+├── patches/                          汉化资源源文件（preload、词典、各目标脚本与插件）
 ├── scripts/                          构建、测试与词典维护脚本
 ├── assets/ / resources/              图标与资源
 └── build.ps1 / build.bat / mygo.json 构建配置
@@ -115,7 +126,7 @@ src/
 ### 汉化资源
 
 - Antigravity：词典位于 `patches/locales/zh-CN/`，按通用、对话、工作区、设置拆分为四个 JSON 模块，共 7052 条词条；主要来源于 `antigravity-cn-community/Antigravity-Chinese-Localization`（MIT）。
-- Capy：引擎与词库位于 `patches/capy/capy-zh.js`，包含 8553 条词条与 138 条动态规则；基于 `NJjojoj/capy-zh`（MIT），并补充了少量缺失词条与规则；`patches/capy/main_patch.js` 提供原生菜单、托盘与弹窗映射。
+- Capy 基于 `NJjojoj/capy-zh`（MIT）。`patches/capy/renderer-zh-CN.json` 保存 8553 条界面词条，`rules-zh-CN.json` 按匹配顺序保存 138 条动态规则，`native-zh-CN.json` 保存菜单、托盘、弹窗、角色标签与动态文案。`capy-zh.js` 与 `main_patch.js` 保留翻译逻辑。
 - Claude Desktop：资源位于 `patches/claude-desktop/`，包含前端语言包、硬编码词库、动态/反向层脚本、斜杠命令词表与运行时本地化脚本；基于 `javaht/claude-desktop-zh-cn`（MIT）。
 - Claude Code 的 Go 引擎和插件共用 `patches/claude-code/plugin/cli-translations.json`。插件及词表基于 `taekchef/claude-code-zh-cn`（MIT）。
 
@@ -125,7 +136,7 @@ src/
 
 ### 构建
 
-构建脚本位于 `src/`，默认依次组装 `preload.js`、压缩汉化资源、运行 Go 测试与 `mygo vet`、运行汉化引擎测试，最后调用 MyGo 构建便携版。发布构建使用 `packed` 和 `mygo_nowebview` 标签，内嵌压缩包并省去原生界面用不到的 WebView2 加载器。每次发布都会重新生成 `src/patches.zip`，无需提交或随程序分发。
+构建脚本位于 `src/`，默认依次组装 `preload.js`、压缩汉化资源、运行 Go 测试与 `mygo vet`、运行汉化引擎测试，最后调用 MyGo 构建便携版。发布构建使用 `packed` 和 `mygo_nowebview` 标签，内嵌压缩包并省去原生界面用不到的 WebView2 加载器。每次发布都会重新生成内嵌包 `src/patches.zip` 和四份独立的词典包。内嵌包无需单独分发。
 
 ```powershell
 cd src
@@ -137,13 +148,26 @@ cd src
 参数：
 
 - `-SkipPreload` / `-SkipTests`：跳过 preload 组装，或跳过 Go 测试、`mygo vet` 与汉化引擎测试。
+- `-DictionaryBaseUrl <HTTPS 目录>` 覆盖发布版词典下载目录，直接在目录后拼接包名。地址会写入 EXE，请勿包含凭据、查询参数或片段。本地集成测试也支持 `http://127.0.0.1:<端口>` 或 IPv6 回环地址。
 - `-Installer` / `-DebugBuild`：同时生成 NSIS 安装包（需要 `makensis`，缺失时 MyGo 会尝试下载），或使用保留开发特性、直接内嵌原始资源的 MyGo 调试构建。
 - `-Platform windows/amd64` 或 `windows/arm64`：指定目标平台，默认 `windows/amd64`。
 - `-Version <version>` / `-Out <dir>`：覆盖本次构建版本号或输出目录（相对路径以 `src` 为基准，默认使用 `mygo.json` 的 `out`）。
 
 默认输出为 `src/out/windows-amd64/AgentToCN-v<version>.exe`（例如 `AgentToCN-v0.1.0.exe`，同时复制 `icon.png` 等资源）。使用 `-Installer` 时安装包输出到同一目录。构建默认输出目录时若检测到 `AgentToCN` 正在运行会提前报错，避免输出目录被占用；可使用 `-Out` 输出到其他目录。
 
-在没有自定义 `GOFLAGS` 的 PowerShell 中，可手动执行以下发布步骤：
+### 发布词典包
+
+默认下载目录为 `https://github.com/haoze-evolluling/AgentToCN/releases/download/v<版本号>/`，版本来自 `mygo.json` 或 `-Version`。也可在构建时指定自有 HTTPS 文件目录。
+
+```powershell
+.\build.ps1 -Version 0.1.0 -DictionaryBaseUrl https://example.org/agenttocn/dictionaries
+```
+
+构建脚本只生成文件，不执行上传。发布时，将本次构建列出的四份 `AgentToCN-<目标>-<SHA256>.zip` 原样放入对应版本的 GitHub Release 或指定目录，并分发匹配的 EXE。ZIP 默认在 `src/out/dictionaries/`，使用 `-Out` 时位于该输出目录的 `dictionaries/` 子目录。相同内容的词典包可供 x64 和 ARM64 共用。修改词典后须重新构建 EXE，确保内嵌摘要与新包匹配。请保留旧版 EXE 仍需下载的资源。
+
+### 手动构建
+
+在没有自定义 `GOFLAGS` 的 PowerShell 中，可手动执行以下发布步骤。
 
 ```powershell
 cd src
@@ -167,9 +191,11 @@ try {
 
 ```powershell
 cd src
+go run pack_patches.go patches.go   # 生成内嵌包和四个独立词典包
+go test -count=1 -tags=packed,mygo_nowebview ./...  # 本机 HTTP、缓存、离线包与四目标安装还原
 go test ./...                       # Go 单元测试：ASAR、补丁流程、Claude Desktop/Code 补丁与原生 UI 视图
 node scripts/test_engine.js         # Antigravity 汉化引擎测试（89 项断言）
-node scripts/test_capy_engine.js    # Capy 汉化引擎与主进程补丁测试（72 项）
+node scripts/test_capy_engine.js    # Capy 汉化引擎与主进程补丁测试（74 项）
 go tool mygo vet                    # Go vet 与原生 UI 检查
 ```
 
@@ -191,7 +217,7 @@ go tool mygo vet                    # Go vet 与原生 UI 检查
 
 - 仅支持 Windows：进程枚举/结束依赖 Win32 API，打开所在文件夹依赖 `explorer.exe`，窗口使用 Mica 云母材质。
 - Antigravity 原生菜单与系统弹窗的修补基于当前版本的文本特征；升级后部分文本可能不再匹配而被跳过，需要更新 `surgical_patches.go` 与词库。
-- Capy 的 Web UI 汉化依赖 capy-zh 运行时 DOM 翻译与词库覆盖，未收录的英文文案会保持原样；升级后可按需补充 `patches/capy/capy-zh.js` 中的 `DICT` 或 `RULES`。
+- Capy 的 Web UI 汉化依赖 capy-zh 运行时 DOM 翻译与词库覆盖，未收录的英文文案会保持原样；升级后可按需补充 `patches/capy/` 中的词典 JSON。
 - Claude Desktop 汉化基于上游 `claude-desktop-zh-cn` 的资源与脚本移植，升级后语言包键名、前端 bundle 结构、`Claude.exe` 完整性哈希或 `cowork-svc.exe` 符号布局可能变化，导致部分补丁被跳过或需要更新资源与匹配逻辑；`ion-dist.asar` 重新封装使用项目内置 ASAR 实现，未在真实安装包上完整验证。
 - Claude Code 原生版 `claude.exe` 修补依赖插件脚本 `native-repair.js` 与 Node.js，当前上游脚本仅支持 `win32-x64` 等平台；修补失败或缺少 Node.js 时仅安装中文插件与设置，界面文案可能保持英文。npm 版 `cli.js` 的硬编码文案补丁依赖上游翻译规则与当前版本结构，升级后可能出现少量未覆盖文案，语法校验失败时会自动保持原文件不变。
 - 目标应用自动更新可能覆盖已修改文件，导致汉化失效；重新执行“安装汉化”即可。汉化通过修改本地安装文件实现，建议保留官方安装包以便彻底恢复。

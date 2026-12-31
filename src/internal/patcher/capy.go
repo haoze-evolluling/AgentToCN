@@ -1,6 +1,8 @@
 package patcher
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -277,17 +279,44 @@ func restoreCapyRendererPatch(asarPath string, logFn func(string)) error {
 	return nil
 }
 
+func capyScripts(patchesFS fs.FS) ([]byte, []byte, error) {
+	renderer, err := readPatchFile(patchesFS, "capy/"+capyZhScriptFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	main, err := readPatchFile(patchesFS, "capy/main_patch.js")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, part := range []struct {
+		script *[]byte
+		marker string
+		name   string
+	}{
+		{&renderer, "/*__CAPY_DICT__*/{}", "renderer"},
+		{&renderer, "/*__CAPY_RULES__*/[]", "rules"},
+		{&main, "/*__CAPY_NATIVE__*/{}", "native"},
+	} {
+		name := "capy/" + part.name + "-zh-CN.json"
+		data, err := readPatchFile(patchesFS, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !json.Valid(data) || bytes.Count(*part.script, []byte(part.marker)) != 1 {
+			return nil, nil, fmt.Errorf("Capy 词典或脚本占位符无效: %s", name)
+		}
+		*part.script = bytes.Replace(*part.script, []byte(part.marker), bytes.TrimSpace(data), 1)
+	}
+	return renderer, main, nil
+}
+
 func applyCapyPatch(asarPath string, patchesFS fs.FS, logFn func(string)) error {
 	// 先确认渲染层和两个脚本都可用，再写入 app.asar。
 	rendererDir := capyRendererDir(asarPath)
 	if err := checkCapyRenderer(rendererDir); err != nil {
 		return err
 	}
-	scriptData, err := readPatchFile(patchesFS, "capy/"+capyZhScriptFile)
-	if err != nil {
-		return err
-	}
-	mainPatchData, err := readPatchFile(patchesFS, "capy/main_patch.js")
+	scriptData, mainPatchData, err := capyScripts(patchesFS)
 	if err != nil {
 		return err
 	}

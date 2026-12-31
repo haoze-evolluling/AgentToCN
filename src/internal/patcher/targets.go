@@ -155,11 +155,29 @@ func ApplyPatchFor(target, corePath string, patchesFS fs.FS, logFn func(string),
 		logFn = func(string) {}
 	}
 	target = NormalizeTarget(target)
+	if target != TargetClaudeCode && !fileExists(corePath) {
+		return fmt.Errorf("未找到 app.asar 文件：%s", corePath)
+	}
+	if target == TargetClaudeDesktop && claudeDesktopFrontendMode(filepath.Dir(corePath)) == "" {
+		return fmt.Errorf("未找到 Claude 前端资源（ion-dist 或 ion-dist.asar）：%s", filepath.Dir(corePath))
+	}
+	if target == TargetCapy {
+		if err := checkCapyRenderer(capyRendererDir(corePath)); err != nil {
+			return err
+		}
+	}
+	// 发布版只在安装时准备当前目标的词典，且必须先于关闭进程、提权、备份和插件同步。
+	if source, ok := patchesFS.(interface {
+		ForTarget(string, func(string)) (fs.FS, error)
+	}); ok {
+		var err error
+		patchesFS, err = source.ForTarget(target, logFn)
+		if err != nil {
+			return err
+		}
+	}
 	if target == TargetClaudeCode {
 		return applyClaudeCodePatch(corePath, patchesFS, logFn)
-	}
-	if !fileExists(corePath) {
-		return fmt.Errorf("未找到 app.asar 文件：%s", corePath)
 	}
 	if target == TargetClaudeDesktop {
 		return applyClaudeDesktopPatch(corePath, patchesFS, logFn, opts)

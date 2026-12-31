@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"agenttocn/internal/dict"
 	"agenttocn/internal/patcher"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -18,7 +19,7 @@ import (
 const (
 	appVersion           = "0.1.0"
 	appVersionLabel      = "0.1.0"
-	githubRepoURL        = "https://github.com/haoze-evolluling/AgentToCN"
+	githubRepoURL        = dict.Repository
 	antigravityZhRepoURL = "https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization"
 	capyZhRepoURL        = "https://github.com/NJjojoj/capy-zh"
 	claudeDesktopZhURL   = "https://github.com/javaht/claude-desktop-zh-cn"

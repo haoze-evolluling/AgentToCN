@@ -7,7 +7,11 @@ console.log('================================================================');
 console.log(' Capy 汉化引擎自动化测试 (capy-zh + 主进程补丁)');
 console.log('================================================================\n');
 
-const capyZhSource = fs.readFileSync(path.resolve(__dirname, '../patches/capy/capy-zh.js'), 'utf8');
+const readCapy = name => fs.readFileSync(path.resolve(__dirname, '../patches/capy', name), 'utf8');
+// 使用回调，保留规则中的 $$、$1 等替换文本。
+const capyZhSource = readCapy('capy-zh.js')
+  .replace('/*__CAPY_DICT__*/{}', () => readCapy('renderer-zh-CN.json').trim())
+  .replace('/*__CAPY_RULES__*/[]', () => readCapy('rules-zh-CN.json').trim());
 let code = capyZhSource.replace(
   "if (document.readyState === 'loading') {",
   "globalThis.__capyZhTest = { DICT, RULES, translateText, translateTextNode, translateAttrs, SKIP_SELECTOR }; if (false) {"
@@ -133,6 +137,8 @@ const ruleCases = {
   '2 messages': '2 条消息',
   'Queued since 6:07': '自 6:07 起排队',
   '3 folders': '3 个文件夹',
+  'Earn up to $500 per referral plus a 20% (2×) monthly kickback': '每推荐一位最多可赚 $500，外加每月 20% (2×) 返利',
+  'Remove Save filter': '移除 保存 筛选',
   'Find sessions on this Mac, then choose which become threads': '在本机上查找会话，然后选择要转为会话的项目',
 };
 for (const [en, zh] of Object.entries(ruleCases)) {
@@ -172,7 +178,8 @@ test('SKIP_SELECTOR 保护代码、输入与消息正文', () => {
 });
 
 console.log('\n--- 测试组 5: 主进程原生菜单与弹窗补丁 ---');
-const mainPatchSource = fs.readFileSync(path.resolve(__dirname, '../patches/capy/main_patch.js'), 'utf8');
+const mainPatchSource = readCapy('main_patch.js')
+  .replace('/*__CAPY_NATIVE__*/{}', () => readCapy('native-zh-CN.json').trim());
 let capturedDialog = null;
 const nativeSandbox = {
   Vu: {
@@ -229,11 +236,15 @@ test('原生动态标签翻译', () => {
     { label: 'Quit Capy' },
     { label: 'Stop · Computer use' },
     { label: 'Keeping awake · 2 workspaces running' },
+    { label: 'Keeping awake · recent activity' },
+    { label: 'Open $&' },
   ]);
   assert.strictEqual(out[0].label, '标签页 3');
   assert.strictEqual(out[1].label, '退出 Capy');
   assert.strictEqual(out[2].label, '停止 · 计算机使用');
   assert.strictEqual(out[3].label, '保持唤醒 · 2 个工作区运行中');
+  assert.strictEqual(out[4].label, '保持唤醒 · 最近活动');
+  assert.strictEqual(out[5].label, '打开 $&');
 });
 
 console.log(`\n============================================================`);

@@ -1,0 +1,5 @@
+# 固定词典源文件的现有换行格式，使不同 checkout 生成同一份发布包及 SHA-256。
+src/patches/capy/*-zh-CN.json text eol=lf
+src/patches/claude-desktop/*.json text eol=lf
+src/patches/claude-code/**/cli-translations.json text eol=crlf
+src/patches/locales/zh-CN/*.json text eol=crlf
